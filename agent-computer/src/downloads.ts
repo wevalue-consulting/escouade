@@ -19,6 +19,8 @@ import { randomBytes } from "node:crypto";
 import { stat } from "node:fs/promises";
 import type { BrowserContext, Download } from "playwright";
 import { MAX_COMPUTER_FILE_BYTES } from "../../shared/file-download";
+import { boundDownloads } from "./download-size";
+import { DEFAULT_WORKSPACE_LIMITS } from "./workspace";
 
 /** Pourquoi un fichier n'est pas gardé. */
 export type DownloadProblem =
@@ -36,6 +38,8 @@ export type DownloadReport =
 export type DownloadLimits = {
   /** Octets au plus d'un fichier gardé : ce qu'une écriture dans le dossier accepte. */
   maxBytes: number;
+  /** Octets au plus de ce qu'une personne télécharge pendant qu'elle a la main. */
+  personMaxBytes: number;
   /** Fichiers en attente au plus. Un nouveau remplace le plus ancien déjà reçu. */
   maxHeld: number;
   /** Un téléchargement plus long est annulé. */
@@ -48,11 +52,15 @@ export type DownloadLimits = {
 
 export const DEFAULT_DOWNLOAD_LIMITS: DownloadLimits = {
   maxBytes: MAX_COMPUTER_FILE_BYTES,
+  personMaxBytes: DEFAULT_WORKSPACE_LIMITS.downloadBytes,
   maxHeld: 5,
   maxMs: 60_000,
   startMs: 250,
   finishMs: 8_000,
 };
+
+/** Une annulation pour la taille explique la coupure qui la suit, pas une plus tardive. */
+const CUT_EXPLAINS_MS = 5_000;
 
 type Entry = {
   id: string;
@@ -90,6 +98,10 @@ export function createDownloads(
   const watched = new WeakSet<object>();
   const entries: Entry[] = [];
   const starts = new Set<() => void>();
+  /** Fichiers annulés sans être gardés en liste, pas encore dits. */
+  let unlisted = 0;
+  /** Quand un téléchargement du collègue IA a été annulé pour sa taille, faute de savoir lequel. */
+  const cuts: { at: number }[] = [];
 
   const drop = (entry: Entry) =>
     void entry.download.delete().catch(() => undefined);
@@ -126,11 +138,16 @@ export function createDownloads(
       // Jamais une fin négative : `slice` compterait depuis la fin, et effacerait bien avant la limite.
       const excess = Math.max(0, ready.length - limits.maxHeld);
       for (const oldest of ready.slice(0, excess)) {
-        entries.splice(entries.indexOf(oldest), 1);
+        // Déjà dit, avec son échéance : il s'en va. Jamais dit : le collègue IA lira qu'il est perdu.
+        if (oldest.said === "ready") entries.splice(entries.indexOf(oldest), 1);
+        else lose(oldest, "too_many");
         drop(oldest);
       }
     } catch {
-      lose(entry, "interrupted");
+      const now = Date.now();
+      const cut = cuts.findIndex(({ at }) => now - at < CUT_EXPLAINS_MS);
+      lose(entry, cut === -1 ? "interrupted" : "too_large");
+      cuts.splice(0, cut + 1);
       drop(entry);
     } finally {
       clearTimeout(late);
@@ -139,8 +156,9 @@ export function createDownloads(
 
   function started(download: Download): void {
     if (options.botIsDriving && !options.botIsDriving()) return;
-    // Une page qui télécharge en boucle ne fait grossir ni cette liste, ni le disque.
+    // Au-delà d'un certain nombre de fichiers, un compte suffit.
     if (entries.length >= limits.maxHeld * 4) {
+      unlisted += 1;
       void download.cancel().catch(() => undefined);
       return;
     }
@@ -169,13 +187,46 @@ export function createDownloads(
     },
 
     /**
+     * Applique la limite de taille pendant le téléchargement, à ce que ce navigateur range dans ce dossier.
+     * Rend de quoi arrêter.
+     */
+    bound(
+      folder: string,
+      cancel: (guid: string) => Promise<unknown>,
+    ): () => void {
+      return boundDownloads({
+        folder,
+        cancel,
+        boundFor: () =>
+          options.botIsDriving && !options.botIsDriving()
+            ? { maxBytes: limits.personMaxBytes, removeFinished: true }
+            : {
+                maxBytes: limits.maxBytes,
+                // Fini, c'est `receive` qui en vérifie la taille et l'efface.
+                removeFinished: false,
+                tooLarge: () => {
+                  const cut = { at: Date.now() };
+                  cuts.push(cut);
+                  return () => {
+                    const index = cuts.indexOf(cut);
+                    if (index !== -1) cuts.splice(index, 1);
+                  };
+                },
+              },
+      });
+    },
+
+    /**
      * Après un geste : laisse un téléchargement commencer, puis finir, sans jamais attendre longtemps.
      * L'arrêt de la personne coupe l'attente.
      */
     async settle(signal?: AbortSignal): Promise<void> {
       const unsaid = () => entries.some((entry) => entry.said === undefined);
       if (!unsaid()) await pause(limits.startMs, starts, signal);
-      const running = entries.filter((entry) => entry.state === "running");
+      // Un fichier déjà dit en route ne retient pas les gestes suivants.
+      const running = entries.filter(
+        (entry) => entry.state === "running" && entry.said === undefined,
+      );
       if (running.length === 0) return;
       const finished = new Set<() => void>();
       void Promise.all(running.map((entry) => entry.settled)).then(() => {
@@ -208,6 +259,13 @@ export function createDownloads(
         } else news.push({ name, state: "running" });
       }
       return news;
+    },
+
+    /** Combien de fichiers ont été annulés sans détail depuis la dernière réponse. */
+    unlisted(): number {
+      const count = unlisted;
+      unlisted = 0;
+      return count;
     },
 
     /** Le fichier en attente sous cet identifiant, chez Playwright, ou rien. */

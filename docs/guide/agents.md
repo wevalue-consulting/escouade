@@ -2257,11 +2257,13 @@ une écriture comme une autre, avec les mêmes règles, la même validation s'il
 registre. Elle ne remplace jamais un fichier qui existe déjà.
 
 - Un fichier fait **1 000 000 octets** au plus et doit arriver en une minute. Sinon, le collègue IA lit
-  qu'il ne l'a pas, et pourquoi.
+  qu'il ne l'a pas, et pourquoi. Cette limite s'applique pendant le téléchargement.
 - Cinq fichiers au plus attendent d'être enregistrés, les plus récents. Ils disparaissent quand son
   navigateur se ferme. Le collègue IA le sait, et s'il arrive trop tard, il lit qu'il doit regarder
-  dans son dossier, puis télécharger le fichier de nouveau.
-- Ce que vous téléchargez vous-même pendant que vous avez la main n'est pas annoncé au collègue IA.
+  dans son dossier, puis télécharger le fichier de nouveau. Si un bouton en exporte davantage d'un coup,
+  il lit que les autres sont perdus.
+- Ce que vous téléchargez vous-même pendant que vous avez la main n'est pas annoncé au collègue IA. Un
+  fichier y fait 100 Mo au plus.
 
 **Sa page** (écran **Collègues IA**, puis son nom) s'ouvre sur lui : sa tête, son nom, et dessous sa
 fonction puis la description de son rôle en entier (#540). Elle dit ensuite ce qu'il attend de vous,

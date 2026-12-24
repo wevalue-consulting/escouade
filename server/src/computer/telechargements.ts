@@ -18,7 +18,7 @@ export type DownloadProblem = keyof typeof PROBLEMS;
 const PROBLEMS = {
   too_large: "it is larger than the 1,000,000 bytes a workspace file may have",
   too_slow: "it took too long to arrive",
-  too_many: "too many files were downloading at once",
+  too_many: "too many files came at once, and only five can wait",
   interrupted: "it was cut off before it finished",
 } as const;
 
@@ -61,6 +61,7 @@ function checked(value: unknown): ComputerDownloadReport | undefined {
 function noteFor(
   reports: readonly ComputerDownloadReport[],
   insteadOfPage: boolean,
+  unlisted: number,
 ): string {
   const sentences = [
     insteadOfPage
@@ -76,12 +77,25 @@ function noteFor(
       sentences.push(
         "A file is still arriving, and you do not have it yet. Take a snapshot in a moment: the answer will say what became of it.",
       );
-    else
+  }
+  for (const problem of Object.keys(PROBLEMS) as DownloadProblem[]) {
+    const count = reports.filter(
+      (report) => report.state === "lost" && report.problem === problem,
+    ).length;
+    if (count === 1)
       sentences.push(
-        `A file was not kept: ${PROBLEMS[report.problem]}. Tell the person you do not have it.`,
+        `A file was not kept: ${PROBLEMS[problem]}. Tell the person you do not have it.`,
+      );
+    else if (count > 1)
+      sentences.push(
+        `${count} files were not kept: ${PROBLEMS[problem]}. Tell the person you do not have them.`,
       );
   }
-  if (reports.length === 0)
+  if (unlisted > 0)
+    sentences.push(
+      `More files came than are listed here: ${unlisted} not listed, and you do not have them. Tell the person.`,
+    );
+  if (reports.length === 0 && unlisted === 0)
     sentences.push(
       "The file was not kept. Tell the person you do not have it.",
     );
@@ -97,24 +111,33 @@ export function withDownloads<T extends object>(
 ): T & { downloads?: ComputerDownloadReport[]; downloadNote?: string } {
   const {
     downloads,
+    moreDownloads,
     startedDownload,
     downloadNote: _ours,
     ...rest
   } = result as T & {
     downloads?: unknown;
+    moreDownloads?: unknown;
     startedDownload?: unknown;
     downloadNote?: unknown;
   };
-  const reports = Array.isArray(downloads)
-    ? downloads
-        .slice(0, MAX_REPORTED)
-        .map(checked)
-        .filter((report) => report !== undefined)
-    : [];
-  if (reports.length === 0 && startedDownload !== true) return rest as T;
+  const listed = Array.isArray(downloads) ? downloads : [];
+  const reports = listed
+    .slice(0, MAX_REPORTED)
+    .map(checked)
+    .filter((report) => report !== undefined);
+  const unlisted =
+    Math.max(0, listed.length - MAX_REPORTED) +
+    (typeof moreDownloads === "number" &&
+    Number.isSafeInteger(moreDownloads) &&
+    moreDownloads > 0
+      ? moreDownloads
+      : 0);
+  if (reports.length === 0 && unlisted === 0 && startedDownload !== true)
+    return rest as T;
   return {
     ...(rest as T),
     ...(reports.length > 0 ? { downloads: reports } : {}),
-    downloadNote: noteFor(reports, startedDownload === true),
+    downloadNote: noteFor(reports, startedDownload === true, unlisted),
   };
 }

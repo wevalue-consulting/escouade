@@ -54,6 +54,28 @@ describe("un téléchargement annoncé par l'ordinateur", () => {
     expect(dit.downloadNote).not.toContain("Ignore");
   });
 
+  test("rien ne se tait : ni les pertes de même raison, ni ce qui dépasse la liste", () => {
+    const perdu = { name: PIEGE, state: "lost", problem: "too_many" };
+    const dit = withDownloads({
+      downloads: [...Array(22)].map(() => perdu),
+      moreDownloads: 4,
+    });
+    expect(dit.downloads).toHaveLength(20);
+    expect(dit).not.toHaveProperty("moreDownloads");
+    expect(dit.downloadNote).toContain(
+      "20 files were not kept: too many files came at once",
+    );
+    expect(dit.downloadNote).toContain(
+      "6 not listed, and you do not have them",
+    );
+    // Un compte seul se dit ; un compte douteux ne compte pas.
+    expect(withDownloads({ moreDownloads: 2 }).downloadNote).toContain(
+      "2 not listed",
+    );
+    for (const moreDownloads of [PIEGE, -1, 1.5, 0])
+      expect<unknown>(withDownloads({ moreDownloads })).toEqual({});
+  });
+
   test("une adresse qui est un fichier, sans rien reçu : le collègue IA lit qu'il ne l'a pas", () => {
     const dit = withDownloads({
       url: "https://a.example/",

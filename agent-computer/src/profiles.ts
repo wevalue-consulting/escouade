@@ -35,7 +35,15 @@
  * policy brings a process back.
  */
 
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type BrowserContext,
@@ -446,6 +454,15 @@ export type ProfilesOptions = {
    * them. The computer's sessions answer it (`sessions.personHasTheWheel`); without it, nobody does.
    */
   heldByPerson?: (botId: string) => boolean;
+  /**
+   * Escouade (#1969) : borne la taille de ce que le navigateur hébergé d'un collègue IA range dans ce
+   * dossier (`download-size.ts`). Rend de quoi arrêter, à la fermeture du navigateur.
+   */
+  boundDownloads?: (
+    botId: string,
+    folder: string,
+    cancel: (guid: string) => Promise<unknown>,
+  ) => () => void;
 };
 
 /** Opening a person's browser, which is the one way it starts. See `person-browser.ts`. */
@@ -1147,8 +1164,22 @@ export function createProfiles(
         // person's own desktop, and absent the Bot's browser launches exactly as it always has.
         const recorder = local ? undefined : await recorderForBot(botId);
         const headless = runtime.mode === "headless";
-        const context = await chromium.launchPersistentContext(dir, {
+        // Escouade (#1969) : sans dossier à lui, le navigateur part comme avant.
+        const downloadsPath =
+          local || !options.boundDownloads
+            ? undefined
+            : await mkdtemp(join(tmpdir(), "openbot-downloads-")).catch(
+                () => undefined,
+              );
+        const forgetDownloads = async () => {
+          if (downloadsPath)
+            await rm(downloadsPath, { recursive: true, force: true }).catch(
+              () => undefined,
+            );
+        };
+        const launching = chromium.launchPersistentContext(dir, {
           channel: runtime.channel,
+          ...(downloadsPath ? { downloadsPath } : {}),
           ...(recorder
             ? // A Bot's launch with the Recorder let in, as the hosted person's browser launches.
               recorderLaunchOptions(
@@ -1181,6 +1212,34 @@ export function createProfiles(
           handleSIGHUP: false,
           ...(proxy ? { proxy } : {}),
         });
+        const context = await launching.catch(async (error: unknown) => {
+          await forgetDownloads();
+          throw error;
+        });
+        // Les siens, ouverts par la barre ou par une annulation : celui du Recorder quand il y en a un.
+        let browserSession: Promise<CDPSession> | undefined;
+        const session = () => {
+          browserSession ??= held
+            ? Promise.resolve(held.session)
+            : (async () => {
+                const browser = context.browser();
+                if (!browser) throw new BrowserNotOpenError();
+                return browser.newBrowserCDPSession();
+              })();
+          return browserSession;
+        };
+        if (downloadsPath) {
+          const unbound = options.boundDownloads?.(
+            botId,
+            downloadsPath,
+            async (guid) =>
+              (await session()).send("Browser.cancelDownload", { guid }),
+          );
+          context.on("close", () => {
+            unbound?.();
+            void forgetDownloads();
+          });
+        }
         const held = recorder
           ? await holdBotRecorder(botId, context, recorder)
           : undefined;
@@ -1218,7 +1277,6 @@ export function createProfiles(
          * left in front. Without one, the Bot follows the newest page, as it always has.
          */
         let pinned: Page | undefined;
-        let browserSession: Promise<CDPSession> | undefined;
         let fitted: Promise<void> | undefined;
         const record: LiveBrowser = {
           context,
@@ -1236,16 +1294,7 @@ export function createProfiles(
             },
             // The Recorder's session when there is one, which the launcher already holds; otherwise one opened the
             // first time the bar asks, so a Bot nobody works the bar of opens none.
-            session: () => {
-              browserSession ??= held
-                ? Promise.resolve(held.session)
-                : (async () => {
-                    const browser = context.browser();
-                    if (!browser) throw new BrowserNotOpenError();
-                    return browser.newBrowserCDPSession();
-                  })();
-              return browserSession;
-            },
+            session,
             // A window on the person's own desktop (local Chrome) is theirs to size.
             fitWindows: () => {
               if (local) return Promise.resolve();

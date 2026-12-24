@@ -401,6 +401,9 @@ const profiles = createProfiles(
     // it is never closed for memory whoever is at it (`chooseForMemory`), and its tabs are never swept.
     heldByPerson: (botId) =>
       !isPersonBrowserId(botId) && sessions.personHasTheWheel(botId),
+    // Escouade (#1969) : la taille des téléchargements, suivie dès le lancement du navigateur.
+    boundDownloads: (botId, folder, cancel) =>
+      downloadsOf(sessions.for(botId)).bound(folder, cancel),
   },
 );
 
@@ -482,8 +485,13 @@ function downloadsOf(session: BotSession): BotDownloads {
 
 /** Ce que la réponse dit des téléchargements : rien quand il n'y en a pas de nouveau. */
 function downloadsNow(session: BotSession) {
-  const news = downloadsOf(session).report();
-  return news.length > 0 ? { downloads: news } : {};
+  const own = downloadsOf(session);
+  const news = own.report();
+  const more = own.unlisted();
+  return {
+    ...(news.length > 0 ? { downloads: news } : {}),
+    ...(more > 0 ? { moreDownloads: more } : {}),
+  };
 }
 
 async function currentPage(
@@ -651,6 +659,7 @@ async function snapshotPage(
   elements: SnapshotElement[];
   truncated: boolean;
   downloads?: DownloadReport[];
+  moreDownloads?: number;
 }> {
   const snapshotId = ++session.snapshotId;
   const before = session.control.get();

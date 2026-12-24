@@ -160,6 +160,36 @@ describe("les téléchargements d'un collègue IA", () => {
     ]);
   });
 
+  test("évincé avant d'avoir été dit : perdu, avec sa raison ; au-delà de la liste, compté", async () => {
+    const { downloads, commence, actes } = banc({ maxHeld: 2 });
+    for (let n = 1; n <= 3; n += 1) {
+      commence(`f${n}`, Promise.resolve(await fichier(String(n))));
+      await Bun.sleep(5);
+    }
+    expect(downloads.report()).toMatchObject([
+      { name: "f1", state: "lost", problem: "too_many" },
+      { name: "f2", state: "ready" },
+      { name: "f3", state: "ready" },
+    ]);
+    expect(actes).toEqual(["effacé f1"]);
+    expect(downloads.unlisted()).toBe(0);
+    // Deux attendent déjà : six de plus tiennent dans la liste, quatre n'y sont que comptés.
+    for (let n = 0; n < 10; n += 1) commence(`g${n}`, new Promise(() => {}));
+    expect(downloads.report()).toHaveLength(6);
+    expect(downloads.unlisted()).toBe(4);
+    expect(downloads.unlisted()).toBe(0);
+  });
+
+  test("un fichier déjà dit en route ne retient pas le geste suivant", async () => {
+    const { downloads, commence } = banc({ finishMs: 400 });
+    commence("long.vtt", new Promise(() => {}));
+    await downloads.settle();
+    downloads.report();
+    const debut = performance.now();
+    await downloads.settle();
+    expect(performance.now() - debut).toBeLessThan(300);
+  });
+
   test("ce qu'une personne télécharge pendant qu'elle tient le navigateur n'est pas dit au collègue IA", async () => {
     const { downloads, commence } = banc({}, () => false);
     commence("bulletin-de-paie.pdf", Promise.resolve(await fichier("x")));
@@ -185,6 +215,79 @@ describe("les téléchargements d'un collègue IA", () => {
   });
 });
 
+describe("la limite de taille, pendant le téléchargement", () => {
+  async function suivi(botIsDriving = () => true) {
+    const dossier = await mkdtemp(join(root, "reception-"));
+    const annules: string[] = [];
+    const { downloads, commence } = banc(
+      { maxBytes: 10, personMaxBytes: 20 },
+      botIsDriving,
+    );
+    const etat = { refuse: 0 };
+    const arrete = downloads.bound(dossier, async (guid) => {
+      if (etat.refuse-- > 0) throw new Error("No download item found");
+      annules.push(guid);
+    });
+    const ecrit = async (nom: string, octets: number) => {
+      await writeFile(join(dossier, nom), "x".repeat(octets));
+      await Bun.sleep(150);
+    };
+    return { dossier, annules, downloads, commence, etat, arrete, ecrit };
+  }
+
+  test("annulé dès qu'il dépasse, une fois, et dit trop gros ; une coupure sans rapport reste une coupure", async () => {
+    const { annules, downloads, commence, ecrit, arrete } = await suivi();
+    const { promise, reject } = Promise.withResolvers<string>();
+    commence("long", promise);
+    await ecrit("a.crdownload", 10);
+    expect(annules).toEqual([]);
+    await ecrit("a.crdownload", 11);
+    await ecrit("a.crdownload", 12);
+    expect(annules).toEqual(["a"]);
+    reject(new Error("canceled"));
+    commence("coupé", Promise.reject(new Error("canceled")));
+    await downloads.settle();
+    expect(downloads.report()).toEqual([
+      { name: "long", state: "lost", problem: "too_large" },
+      { name: "coupé", state: "lost", problem: "interrupted" },
+    ]);
+    arrete();
+    await ecrit("b.crdownload", 50);
+    expect(annules).toEqual(["a"]);
+  });
+
+  test("une annulation qui ne prend pas est refaite, et n'explique rien d'autre", async () => {
+    const { annules, etat, ecrit, arrete } = await suivi();
+    etat.refuse = 1;
+    await ecrit("a.crdownload", 11);
+    await Bun.sleep(100);
+    expect(annules).toEqual(["a"]);
+    arrete();
+  });
+
+  test("la personne qui a la main a sa propre limite, même pour un fichier déjà fini", async () => {
+    let bot = false;
+    const { annules, dossier, ecrit, arrete } = await suivi(() => bot);
+    await ecrit("a.crdownload", 15);
+    expect(annules).toEqual([]);
+    // La limite est celle du début, même si la main a été rendue depuis.
+    bot = true;
+    await ecrit("a.crdownload", 16);
+    expect(annules).toEqual([]);
+    await ecrit("a.crdownload", 21);
+    expect(annules).toEqual(["a"]);
+    bot = false;
+    await ecrit("fini", 21);
+    expect(await readdir(dossier)).toEqual(["a.crdownload"]);
+    arrete();
+  });
+
+  test("un dossier impossible à suivre ne casse rien", () => {
+    const arrete = banc().downloads.bound(join(root, "absent"), async () => {});
+    arrete();
+  });
+});
+
 describe("le dépôt d'un fichier téléchargé", () => {
   test("ses octets exacts, dossier créé, sans rien remplacer ni sortir du dossier, sans reste", async () => {
     const dossier = await mkdtemp(join(root, "travail-"));
@@ -202,6 +305,15 @@ describe("le dépôt d'un fichier téléchargé", () => {
     await expect(workspace.keep("a/b.bin", source)).rejects.toThrow(
       "There is already something at a/b.bin",
     );
+    // Un fichier n'est pas un dossier, juste au-dessus ou plus haut.
+    for (const sous of ["a/b.bin/c", "a/b.bin/c/d"])
+      for (const ecrit of [
+        () => workspace.keep(sous, source),
+        () => workspace.write(sous, "x"),
+      ])
+        await expect(ecrit()).rejects.toThrow(
+          `${sous} cannot be written: a folder in that path is already a file.`,
+        );
     await expect(workspace.keep("../b.bin", source)).rejects.toThrow("..");
     await symlink(join(root, "dehors"), join(dossier, "lien"));
     await expect(workspace.keep("lien", source)).rejects.toThrow("outside");
