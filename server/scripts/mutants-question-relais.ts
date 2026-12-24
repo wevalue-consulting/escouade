@@ -38,7 +38,7 @@ const AUTORISATION = "server/src/agents/handoff-tool.ts";
 const GROUPE = "server/src/channels/group.ts";
 const SOURCES = "server/src/channels/run-source.ts";
 const REPONSE = "server/src/approvals/questions.ts";
-const PARTAGE = "server/src/proactive/private-share.ts";
+const PARTAGE_PRIVE = "server/src/proactive/private-share.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
@@ -171,7 +171,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "la limite annoncée au modèle ne compte plus la mise en forme de la carte",
     group: "refus",
-    file: PARTAGE,
+    file: PARTAGE_PRIVE,
     from: "export const QUESTION_CHARS_TOLD = APPROVAL_PREVIEW_CHARS - 200;\n",
     to: "export const QUESTION_CHARS_TOLD = APPROVAL_PREVIEW_CHARS;\n",
     suites: [ESSAI_883],

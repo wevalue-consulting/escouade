@@ -280,9 +280,10 @@ export function escalationTool(options: {
      * Escouade (#610) : LA LIMITE DE LA CARTE, DITE AU MODÈLE. Lue par d'autres personnes que le
      * propriétaire, dans un groupe, la question passe avec son pourquoi et ses décisions par la carte
      * du partage privé, qui en montre `APPROVAL_PREVIEW_CHARS` ensemble ; au-delà, elle est refusée
-     * avant la carte (#217). La limite annoncée garde une marge (`QUESTION_CHARS_TOLD`, #883). Le schéma des `parts` en accepte bien plus (six décisions de 40, 500 et
-     * six fois 120 caractères). La limite est dite ici plutôt que bornée par le schéma,
-     * qui bornerait aussi la question posée à la seule personne, qu'aucune carte ne montre.
+     * avant la carte (#217). La limite annoncée garde une marge (`QUESTION_CHARS_TOLD`, #883). Le
+     * schéma des `parts` en accepte bien plus (six décisions de 40, 500 et six fois 120 caractères).
+     * La limite est dite ici plutôt que bornée par le schéma, qui bornerait aussi la question posée à
+     * la seule personne, qu'aucune carte ne montre.
      */
     description:
       "Put a question to a person only when you cannot go on without them: a wrong guess would " +
