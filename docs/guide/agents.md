@@ -667,6 +667,23 @@ et vous rend la main.
 Si vous rechargez ou quittez la conversation avant de savoir, la page vous demande de confirmer : un
 message qui n'est pas arrivé serait perdu. Dans un groupe, la page ne fait pas encore cette vérification.
 
+**Une connexion peut aussi mourir sans prévenir** : portable refermé, Wi-Fi changé (#2118). La page s'en
+aperçoit seule, et vous n'avez rien à recharger. Au réveil de l'appareil, au retour sur l'onglet ou au
+retour du réseau, elle demande au serveur où en est la réponse dès que la connexion se tait depuis
+20 secondes ; page ouverte, après 35 secondes. Si la réponse a continué, elle reprend sous vos yeux. Si elle est
+finie, elle s'affiche en entier et les messages en attente partent.
+
+Un collègue IA qui réfléchit longtemps n'est jamais pris pour une connexion morte : la page pose la question
+à part, sans toucher à la réponse en cours, et ne dit rien tant que rien n'est perdu.
+
+**Arrêter** vous rend la main en deux secondes au plus, même si la connexion est morte :
+
+| Ce que dit l'écran | Ce qui se passe |
+|---|---|
+| Rien de plus | Le serveur a arrêté le collègue IA. Ce qu'il avait déjà écrit reste dans la conversation. |
+| « Le serveur n'a pas pu être joint : l'arrêt n'est pas confirmé, … » | Le collègue IA travaille peut-être encore. Gardez la page ouverte : elle redemande l'arrêt, et la phrase disparaît quand le serveur a répondu. |
+| « Votre message n'est pas arrivé au serveur avant l'arrêt. … » | Rien n'a été fait. Votre message reste dans la conversation et part avec le suivant. |
+
 ### Au chargement
 
 Quand le serveur tarde à répondre à l'ouverture d'Escouade, la page affiche la forme de

@@ -386,6 +386,8 @@ export function channelQueueQueryOptions(channelId: string) {
             "Les messages en attente n'ont pas pu être chargés.",
             "Couldn't load the messages waiting to be sent.",
           ),
+          // Escouade (#2118) : restée sans réponse sur une liaison morte, elle empêcherait la suivante.
+          signal: AbortSignal.timeout(QUEUE_REREAD_WHILE_WORKING_MS),
         },
       );
       const fresh = (await response.json()) as QueueWire;

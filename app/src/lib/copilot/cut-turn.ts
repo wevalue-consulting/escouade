@@ -4,9 +4,15 @@
 import type { Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
 import type { RefusalPlace } from "@openbot/shared/provider-refusal";
+import { tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { isOnline } from "@/lib/online";
 import { followLastRun } from "./stopped-turn";
+import {
+  SILENCE_MS as LINE_SILENCE_MS,
+  type Line,
+  listenToLines,
+} from "./stream-line";
 
 /**
  * Escouade (#2117) : ce que le serveur a reçu d'un tour dont la liaison a été coupée.
@@ -121,6 +127,48 @@ export const notChecked = (onlyHere: boolean) =>
         "Couldn't check whether your message arrived. It may have. Reload the conversation to see.",
       );
 
+/** Escouade (#2118) : arrêté sur une liaison morte, sans que le serveur ait pu le confirmer. */
+export const stopNotConfirmed = () =>
+  t(
+    "Le serveur n'a pas pu être joint : l'arrêt n'est pas confirmé, et le collègue IA travaille peut-être encore. L'arrêt lui sera redemandé dès que le serveur répondra.",
+    "The server couldn't be reached, so the stop isn't confirmed and the Bot may still be working. The stop will be asked for again as soon as the server answers.",
+  );
+
+/** Escouade (#2118) : arrêté avant que la demande n'atteigne le serveur. */
+export const stoppedNotReceived = () =>
+  t(
+    "Votre message n'est pas arrivé au serveur avant l'arrêt. Il partira avec votre prochain message, ou si vous réessayez.",
+    "Your message didn't reach the server before the stop. It will go with your next message, or if you try again.",
+  );
+
+/** Au-delà, l'arrêt demandé est tenu pour perdu, et redemandé. */
+const STOP_ANSWER_MS = 4_000;
+
+/**
+ * Escouade (#2118) : demande au serveur d'arrêter ce run, et dit s'il a répondu. Le run est nommé :
+ * redemandé plus tard, l'arrêt n'atteint jamais le tour suivant. Un run déjà fini n'est pas une erreur.
+ */
+export async function stopOnServer(
+  agentId: string,
+  threadId: string,
+  runId: string | null,
+): Promise<boolean> {
+  try {
+    const response = await tryClient(
+      `/api/copilotkit/agent/${encodeURIComponent(agentId)}/stop/${encodeURIComponent(threadId)}`,
+      {
+        method: "POST",
+        body: runId === null ? {} : { runId },
+        signal: AbortSignal.timeout(STOP_ANSWER_MS),
+      },
+    );
+    // Un refus est une réponse ; une panne passagère se redemande.
+    return response.status < 500 && response.status !== 429;
+  } catch {
+    return false;
+  }
+}
+
 /** Attend avant la question suivante au serveur. Le retour du réseau n'attend pas. */
 export async function beforeAskingAgain(asked: number): Promise<void> {
   const delayMs = isOnline()
@@ -160,6 +208,7 @@ export async function askWhatServerHas({
   place,
   onFollowing,
   onRefused,
+  onSilent,
   abandoned,
 }: {
   agent: AbstractAgent;
@@ -173,7 +222,10 @@ export async function askWhatServerHas({
   onFollowing: (messages: Message[]) => void;
   /** Le serveur a répondu par une erreur, et laquelle. */
   onRefused: (status: number) => void;
-  abandoned: () => boolean;
+  /** Escouade (#2118) : la reprise elle-même s'est tue. À redemander, sans que rien soit perdu. */
+  onSilent?: () => void;
+  /** `heardAt` : quand la reprise a reçu quelque chose pour la dernière fois. */
+  abandoned: (heardAt: number) => boolean;
 }): Promise<ServerTurn | null> {
   const copy = agent.clone() as AbstractAgent;
   const lastRun = followLastRun(copy, place);
@@ -227,8 +279,20 @@ export async function askWhatServerHas({
   const silence = setTimeout(() => {
     if (!heard) give();
   }, SILENCE_MS);
+  let heardAt = Date.now();
+  let line: Line | null = null;
+  const deaf = listenToLines(copy, (opened) => {
+    line = opened;
+  });
+  const release = () => line?.cut();
   const watch = setInterval(() => {
-    if (abandoned()) give();
+    heardAt = line?.heardAt ?? heardAt;
+    if (abandoned(heardAt)) give();
+    // Une reprise meurt sans se fermer, comme la réponse qu'elle remplace.
+    else if (heard && Date.now() - heardAt >= LINE_SILENCE_MS) {
+      onSilent?.();
+      give();
+    }
   }, WATCH_MS);
   try {
     await copy.connectAgent();
@@ -237,8 +301,12 @@ export async function askWhatServerHas({
   } finally {
     clearTimeout(silence);
     clearInterval(watch);
+    deaf();
     subscription.unsubscribe();
     lastRun.stop();
+    // Détachée, la reprise garderait sa liaison ouverte : le client AG-UI ne la lâche pas, et le
+    // navigateur n'en ouvre que six par serveur en HTTP/1.1.
+    release();
   }
   if (status !== undefined) onRefused(status);
   // Un tour commencé dont la fin n'est pas venue : la reprise a été coupée à son tour.
