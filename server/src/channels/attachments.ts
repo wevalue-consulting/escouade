@@ -78,6 +78,7 @@ import {
 import type { StoredAttachment, StoredWeight } from "./attachment-parts";
 import { estExportTranscriptsRange } from "./export-transcripts";
 import { type FirstMessageDeps, sendFirstMessage } from "./first-message";
+import { momentsDesMessages } from "./jour-des-messages";
 import { readAttachedOffice, rememberOfficeText } from "./office-attachments";
 import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
 
@@ -157,6 +158,8 @@ export function loadActorAttachment(database: Database, actorId: string) {
       reader: actorId,
       weights: (ids: readonly string[], threadId: string) =>
         attachmentWeightsForTurn(database, { actorId, threadId }, ids),
+      moments: (threadId: string, memeJour: (moment: Date) => boolean) =>
+        momentsDesMessages(database, threadId, memeJour),
       firstTranscript: (threadId: string, agentId: string, id: string) =>
         firstTranscript(database, actorId, threadId, agentId, id).catch(() => {
           // La requête et ses paramètres ne doivent pas arriver dans la conversation.

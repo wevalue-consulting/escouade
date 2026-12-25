@@ -203,6 +203,7 @@ export function createActorAgentResolver(
             {
               reader: loadAttachment.reader,
               weights: loadAttachment.weights,
+              moments: loadAttachment.moments,
             },
           )
         : loadAttachment;

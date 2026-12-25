@@ -2040,6 +2040,10 @@ jour, celle de demain, la semaine en cours et chaque jour de la semaine suivante
 dimanche, dans le fuseau horaire de votre navigateur (en temps universel s'il ne le donne pas). Un
 dimanche, « la semaine prochaine » commence donc le lendemain.
 
+Dans une conversation reprise un autre jour, il reçoit aussi le jour de chacun de vos messages
+d'avant (#2238) : « demain », écrit hier, veut dire aujourd'hui. Vérifiez quand même la date sur la
+carte avant d'autoriser une inscription dans l'agenda.
+
 Quand votre demande donne déjà sa propre méthode, par exemple le bouton **Préparer le compte rendu**
 d'une transcription jointe, il suit celle de la demande sans en lire d'autre.
 

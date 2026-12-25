@@ -137,6 +137,11 @@ import {
   BrouillonSansOutilsDuNavigateur,
   minutesAttachment,
 } from "./channels/first-minutes";
+import {
+  avecLeurJour,
+  estAujourdhui,
+  type MomentsDesMessages,
+} from "./channels/jour-des-messages";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
 import {
   attachedTextCut,
@@ -1385,6 +1390,11 @@ export type LoadAttachment = ((
     ids: readonly string[],
     threadId: string,
   ) => Promise<ReadonlyMap<string, StoredWeight>>;
+  /** Escouade (#2238) : quand chaque message du fil a été envoyé, ou rien si tout est d'aujourd'hui. */
+  moments?: (
+    threadId: string,
+    memeJour: (moment: Date) => boolean,
+  ) => Promise<MomentsDesMessages>;
   /**
    * #1303. La transcription du premier brouillon, ou null. Escouade (#1403) : `longue` quand elle
    * peut dépasser le plafond d'une pièce jointe, et que le brouillon doit pouvoir en lire la suite.
@@ -1516,6 +1526,8 @@ async function inlineAttachments(
    * fichier texte coupé l'est alors à la fin d'une ligne, et sa note dit où reprendre.
    */
   relitLesTextes = false,
+  /** Escouade (#2238) : le fuseau de la personne, pour le jour de chaque message. */
+  timeZone?: string,
 ): Promise<HistoriquePret> {
   const asked = messages.reduce(
     (latest, message, index) => (message.role === "user" ? index : latest),
@@ -1616,7 +1628,18 @@ async function inlineAttachments(
   }
   // Escouade (#1838) : ce que le modèle ne reçoit pas, dit à la personne par le tour.
   const ecartees = piecesEcartees(messages, budget);
-  return { messages: inlined, ...(ecartees ? { ecartees } : {}) };
+  // Escouade (#2238) : après les pièces, pour que rien de ce qui précède ne lise la note.
+  const maintenant = new Date();
+  const moments = await load.moments?.(
+    threadId,
+    estAujourdhui(maintenant, timeZone),
+  );
+  return {
+    messages: moments
+      ? avecLeurJour(inlined, moments, maintenant, timeZone)
+      : inlined,
+    ...(ecartees ? { ecartees } : {}),
+  };
 }
 
 /** Who refuses this deployment's model calls, as a person knows them. See `provider-refusal.ts`. */
@@ -2099,6 +2122,7 @@ async function buildAgent(
               markAttachmentsSent,
               tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
               tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
+              timeZone,
             )
           : { messages };
         return { ...pret, messages: await inlineToolImages(pret.messages) };
@@ -2874,6 +2898,7 @@ function remoteAgentWithStandingRole(
               // Escouade (#1316) : la note dit comment relire un classeur joint si ce tour le peut.
               tools.some((tool) => tool.name === READ_ATTACHED_SPREADSHEET),
               tools.some((tool) => tool.name === READ_ATTACHED_TEXT),
+              runTimeZone(input.forwardedProps),
             )
           : Promise.resolve({ messages: history });
         const [pret, chosen] = await Promise.all([

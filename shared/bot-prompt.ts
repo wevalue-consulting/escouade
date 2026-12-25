@@ -687,7 +687,7 @@ function weekGuidance(isoDate: string): string {
 }
 
 /** The weekday and ISO date `now` falls on in `timeZone`, or undefined when Intl cannot say. */
-function dayIn(
+export function dayIn(
   now: Date,
   timeZone: string,
 ): { day: string; date: string } | undefined {
