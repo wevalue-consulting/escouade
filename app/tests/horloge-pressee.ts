@@ -4,8 +4,7 @@ import { afterEach, beforeEach, spyOn } from "bun:test";
 import { CALME_AVANT_TOUCHES_MS } from "@/components/decisions/decision-card";
 
 /**
- * Escouade (#2191) : une demande de validation n'écoute les touches de la page qu'après une seconde
- * de calme. Les essais d'un fichier qui appelle cette fonction tapent aussitôt la carte dessinée :
+ * Escouade (#2191) : une carte n'écoute les touches de la page qu'après une seconde de calme. Les essais d'un fichier qui appelle cette fonction tapent aussitôt la carte dessinée :
  * leur horloge avance de cette seconde à chaque lecture. Le délai, lui, est tenu par
  * `conversation-clavier-rgaa.test.tsx`.
  */

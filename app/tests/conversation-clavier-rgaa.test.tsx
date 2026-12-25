@@ -184,6 +184,69 @@ test("une demande qui arrive pendant une frappe ne la prend pas pour une répons
   expect(envois).toEqual(["deny"]);
 });
 
+test("une rafale commencée après une pause n'est pas une réponse", async () => {
+  for (const rafale of [
+    "m1{Enter}",
+    "merci 1{Enter}",
+    "1a{Enter}",
+    "1a1{Enter}",
+  ]) {
+    const { envois } = dessiner();
+    const clavier = userEvent.setup({ document });
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await clavier.keyboard(rafale);
+    expect([rafale, envois]).toEqual([rafale, []]);
+    cleanup();
+  }
+});
+
+test("un chiffre pris se corrige aussitôt, et Maj ne compte pas pour une frappe (AZERTY)", async () => {
+  const { envois } = dessiner();
+  const clavier = userEvent.setup({ document });
+  attendre(CALME_AVANT_TOUCHES_MS);
+  await clavier.keyboard("{Shift>}1{/Shift}{Shift>}2{/Shift}{Enter}");
+  expect(envois).toEqual(["deny"]);
+});
+
+test("une carte reprend l'attente quand elle reprend les touches", async () => {
+  const envois: string[] = [];
+  const carte = (occupee: boolean) => (
+    <DecisionCard
+      onSubmit={(valeur) => envois.push(valeur)}
+      options={REPONSES}
+      pickFirst={false}
+      submitting={occupee}
+      title="Créer une tâche programmée"
+    />
+  );
+  const vue = render(carte(false));
+  attendre(CALME_AVANT_TOUCHES_MS);
+  const clavier = userEvent.setup({ document });
+  await clavier.keyboard("2{Enter}");
+  expect(envois).toEqual(["deny"]);
+  vue.rerender(carte(true));
+  vue.rerender(carte(false));
+  await clavier.keyboard("1{Enter}");
+  expect(envois).toEqual(["deny"]);
+});
+
+test("une question d'un collègue IA attend le même calme", async () => {
+  const envois: string[] = [];
+  render(
+    <DecisionCard
+      onSubmit={(valeur) => envois.push(valeur)}
+      options={REPONSES}
+      title="Quelle réponse ?"
+    />,
+  );
+  const clavier = userEvent.setup({ document });
+  await clavier.keyboard("2{Enter}");
+  expect(envois).toEqual([]);
+  attendre(CALME_AVANT_TOUCHES_MS);
+  await clavier.keyboard("2{Enter}");
+  expect(envois).toEqual(["deny"]);
+});
+
 test("une demande qui prend les touches après une autre attend aussi une seconde de calme", async () => {
   const envois: string[] = [];
   const carte = (titre: string) => (

@@ -13,7 +13,10 @@ import {
   DecisionCard,
   OTHER,
 } from "@/components/decisions/decision-card";
+import { horlogePressee } from "./horloge-pressee";
 import { settleReactWork } from "./settle-react-work";
+
+horlogePressee();
 
 /**
  * The card a Bot's question and every approval are drawn in: rows with what each does, the first
