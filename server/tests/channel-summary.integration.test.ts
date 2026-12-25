@@ -384,13 +384,18 @@ describe("#1269, titres et droits du propriétaire du fil", () => {
     [
       "transcription.srt",
       "# Compte rendu de la réunion\n\n## Décisions",
-      "Titre du modèle",
-      1,
+      "Compte rendu du 1 janvier 2027",
+      0,
     ],
     ["export.vtt", "## Décisions\n- Une.", "Titre du modèle", 1],
   ] as const)
     test(`le sujet d'un compte rendu, ${filename} : ${attendu}`, async () => {
       const channel = await createUsedChannel(await createUser());
+      // Déjà le lendemain à Paris.
+      await database
+        .update(channels)
+        .set({ createdAt: new Date("2026-12-31T23:30:00Z") })
+        .where(eq(channels.id, channel.id));
       await offer(channel.id);
       let calls = 0;
       await summariseClaimedChannels(

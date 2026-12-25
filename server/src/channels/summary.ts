@@ -257,6 +257,7 @@ async function summariseOne(
       title: channels.title,
       summary: channels.summary,
       aPlusieurs: A_PLUSIEURS,
+      ouvertLe: channels.createdAt,
     })
     .from(channels)
     .where(eq(channels.id, channelId));
@@ -290,7 +291,7 @@ async function summariseOne(
   // #1269. La lecture puis le départ du modèle peuvent être séparés par
   // une attente. Un refus clôt cette tâche. Une panne remonte à la file.
   if (await options.ecart(owner.userId)) return "title access refused";
-  const opening = await openingOf(options.transcript, owner);
+  const opening = await openingOf(options.transcript, owner, existing.ouvertLe);
   if (!opening) return { readAt: existing.readAt };
   if ("title" in opening)
     return await ecrireLeTitre(options.database, channelId, opening.title);
@@ -401,6 +402,7 @@ async function ecrireLeTitre(
 async function openingOf(
   transcript: ThreadTranscript,
   owner: { threadId: string; userId: string },
+  ouvertLe: Date,
 ): Promise<{ excerpt: string } | { title: string } | null> {
   let history: Awaited<ReturnType<ThreadTranscript["getThreadMessages"]>>;
   try {
@@ -432,7 +434,11 @@ async function openingOf(
       !/^(?:approval|person-response):.+:deadline$/.test(message.id ?? "") &&
       textOf(message.content)
     ) {
-      const title = titreDuCompteRendu(demande, textOf(message.content));
+      const title = titreDuCompteRendu(
+        demande,
+        textOf(message.content),
+        ouvertLe,
+      );
       if (title) return { title };
       const asked = readFiring(question) ?? question;
       return { excerpt: oneLine(`Asked: ${asked}`, MAX_EXCERPT_GRAPHEMES) };
@@ -448,6 +454,12 @@ const NOM_SANS_REUNION =
 const TITRE_SANS_REUNION =
   /^(?:brouillon(?: de| du)? )?(?:compte rendu|cr|minutes)(?: de| de la| d une)?(?: reunion| seance)?$/u;
 
+/** Les titres sont en français, et le jour est celui de la personne, pas celui du serveur (UTC). */
+const JOUR = new Intl.DateTimeFormat("fr-FR", {
+  dateStyle: "long",
+  timeZone: "Europe/Paris",
+});
+
 /** Sans accent, casse ni ponctuation, pour comparer aux deux règles ci-dessus. */
 const motsNus = (texte: string) =>
   texte
@@ -461,9 +473,13 @@ const motsNus = (texte: string) =>
  * Escouade (#2215) : le titre d'un sujet ouvert par « Préparer le compte rendu ». La demande de ce
  * bouton est toujours la même : le modèle, qui ne lit qu'elle, nommait toutes les réunions pareil. Le
  * nom du fichier joint les distingue, et la personne le cherche. S'il ne dit rien, le premier titre du
- * compte rendu. Lus ici seulement : rien de plus ne part chez le fournisseur, et aucun appel n'est fait.
+ * compte rendu ; à défaut, le jour où le sujet a été ouvert. Lus ici seulement : rien de plus ne part chez le fournisseur, et aucun appel n'est fait.
  */
-function titreDuCompteRendu(demande: unknown, reponse: string): string | null {
+function titreDuCompteRendu(
+  demande: unknown,
+  reponse: string,
+  ouvertLe: Date,
+): string | null {
   if (!isMinutesMessage(demande)) return null;
   const nom = nomDuFichier((demande as unknown[])[1])
     .replace(/\.[a-z0-9]{1,5}$/i, "")
@@ -482,7 +498,7 @@ function titreDuCompteRendu(demande: unknown, reponse: string): string | null {
     .trim();
   return /\b(?:compte rendu|minutes)\b/.test(nu) && !TITRE_SANS_REUNION.test(nu)
     ? titre
-    : null;
+    : `Compte rendu du ${JOUR.format(ouvertLe)}`;
 }
 
 function nomDuFichier(piece: unknown): string {
