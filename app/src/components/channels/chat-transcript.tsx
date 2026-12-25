@@ -179,7 +179,6 @@ import {
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
-import { AccesAbsents } from "./acces-absent";
 import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
 import { ArrivalsLiveContext, useArrivedLive } from "./arrivals-live";
@@ -198,6 +197,7 @@ import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
+import { AccesAbsents } from "./acces-absent";
 import {
   type PieceAComparer,
   RelireTranscription,
