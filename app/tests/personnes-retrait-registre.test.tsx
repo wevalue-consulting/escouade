@@ -58,6 +58,8 @@ let accessAnswer: Record<string, unknown>;
 /** #559 : et son statut. */
 let accessStatus: number;
 const writes: string[] = [];
+/** La personne de la liste a déjà perdu son accès. */
+let retiree: boolean;
 let directory:
   | { services: string[]; scim: boolean; empty: string[] }
   | undefined;
@@ -71,6 +73,7 @@ beforeEach(() => {
   directory = undefined;
   writtenServices = undefined;
   writes.length = 0;
+  retiree = false;
   queryClient.clear();
   accessAnswer = { person: { ...MEMBER, revoked: true } };
   accessStatus = 200;
@@ -85,7 +88,7 @@ beforeEach(() => {
       }
       if (path === "/api/admin/people")
         return Response.json({
-          people: [{ ...MEMBER, services: ["Finances"] }],
+          people: [{ ...MEMBER, revoked: retiree, services: ["Finances"] }],
           nextCursor: null,
           directory,
         });
@@ -129,16 +132,67 @@ function draw() {
   return { view, user: userEvent.setup({ document }) };
 }
 
+type Dessin = ReturnType<typeof draw>;
+
+/** #2239 : le retrait se confirme dans une fenêtre. */
+async function retirer(view: Dessin["view"], user: Dessin["user"]) {
+  await user.click(await view.findByRole("button", { name: "Retirer" }));
+  await user.click(
+    await view.findByRole("button", { name: "Retirer l'accès" }),
+  );
+}
+
+describe("#2239 : retirer révoque les comptes connectés, rétablir ne les rend pas", () => {
+  test("rien ne part avant la confirmation, et la fenêtre dit ce qui ne revient pas", async () => {
+    const { view, user } = draw();
+    await user.click(await view.findByRole("button", { name: "Retirer" }));
+
+    const fenetre = await view.findByRole("dialog", {
+      name: "Retirer l'accès de Membre Un ?",
+    });
+    // Tout est dans la description : un lecteur d'écran l'annonce avec la fenêtre.
+    const description = document.getElementById(
+      fenetre.getAttribute("aria-describedby") ?? "",
+    )?.textContent;
+    expect(description).toContain("n'a plus accès à ses comptes");
+    expect(description).toContain("tâches programmées sont mises en pause");
+    expect(description).toContain("conversations sont conservées");
+    expect(description).toContain(
+      "il faudra reconnecter ses comptes et réactiver ses tâches programmées",
+    );
+    expect(writes).toEqual([]);
+
+    // Le geste sans suite prend le focus : une touche Entrée de trop ne retire personne.
+    const annuler = view.getByRole("button", { name: "Annuler" });
+    await waitFor(() => expect(document.activeElement).toBe(annuler));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(writes).toEqual([]);
+  });
+
+  test("rétablir reste en un clic", async () => {
+    retiree = true;
+    const { view, user } = draw();
+    await user.click(await view.findByRole("button", { name: "Rétablir" }));
+    await waitFor(() =>
+      expect(writes).toEqual([`POST /api/admin/people/${MEMBER.id}/access`]),
+    );
+    expect(view.queryByRole("dialog")).toBeNull();
+  });
+});
+
 describe("#522 : retirer une personne dont le registre a manqué une partie du retrait", () => {
   test("la page le dit à part, en alerte, avec le nombre de lignes manquées", async () => {
     accessAnswer = { person: { ...MEMBER, revoked: true }, notRecorded: 2 };
     const { view, user } = draw();
 
-    await user.click(await view.findByRole("button", { name: "Retirer" }));
+    await retirer(view, user);
 
     await waitFor(() =>
       expect(writes).toEqual([`POST /api/admin/people/${MEMBER.id}/access`]),
     );
+    // La fenêtre se ferme, réussi ou non : l'alerte est sur la page, derrière elle.
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     const said = await view.findByText(stepsNotRecorded(2));
     expect(said.getAttribute("role")).toBe("alert");
     expect(said.textContent).toContain("2 étapes");
@@ -147,7 +201,7 @@ describe("#522 : retirer une personne dont le registre a manqué une partie du r
   test("un retrait entièrement inscrit n'en dit rien de plus", async () => {
     const { view, user } = draw();
 
-    await user.click(await view.findByRole("button", { name: "Retirer" }));
+    await retirer(view, user);
 
     await waitFor(() =>
       expect(writes).toEqual([`POST /api/admin/people/${MEMBER.id}/access`]),
@@ -174,12 +228,14 @@ describe("#559 : retirer une personne dont le retrait échoue en partie", () => 
     accessAnswer = { ...FAILED, notRecorded: 2 };
     const { view, user } = draw();
 
-    await user.click(await view.findByRole("button", { name: "Retirer" }));
+    await retirer(view, user);
 
     const failure = await view.findByText(
       /L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté/,
     );
     expect(failure.getAttribute("role")).toBe("alert");
+    // La fenêtre se ferme, réussi ou non : l'alerte est sur la page, derrière elle.
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     const said = await view.findByText(stepsNotRecorded(2));
     expect(said.getAttribute("role")).toBe("alert");
     expect(said.textContent).toContain("2 étapes");
@@ -190,7 +246,7 @@ describe("#559 : retirer une personne dont le retrait échoue en partie", () => 
     accessAnswer = FAILED;
     const { view, user } = draw();
 
-    await user.click(await view.findByRole("button", { name: "Retirer" }));
+    await retirer(view, user);
 
     await view.findByText(
       /L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté/,

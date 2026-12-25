@@ -17,6 +17,14 @@ import {
 } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -39,6 +47,7 @@ import {
   setPersonServicesMutationOptions,
 } from "@/lib/people/mutations";
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/people")({
@@ -105,6 +114,12 @@ function PeoplePage() {
   const currentUser = useQuery(currentUserQueryOptions());
   const setRole = useMutation(setPersonRoleMutationOptions(queryClient));
   const setAccess = useMutation(setPersonAccessMutationOptions(queryClient));
+  /*
+   * Escouade (#2239) : retirer révoque les comptes connectés de la personne et met ses tâches
+   * programmées en pause, et rétablir ne rend ni les uns ni les autres. La fenêtre le dit avant.
+   */
+  const [removing, setRemoving] = useState<Person | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
   // Offboarding: stops this person's Bots' computers, keeping their disks. Access is unchanged.
   const terminate = useMutation(terminateMemberComputersMutationOptions());
 
@@ -320,12 +335,18 @@ function PeoplePage() {
                       </Button>
                       <Button
                         disabled={busy || isSelf || person.configuredAdmin}
-                        onClick={() =>
-                          setAccess.mutate({
-                            userId: person.id,
-                            revoked: !person.revoked,
-                          })
-                        }
+                        aria-haspopup={person.revoked ? undefined : "dialog"}
+                        onClick={() => {
+                          if (person.revoked) {
+                            setAccess.mutate({
+                              userId: person.id,
+                              revoked: false,
+                            });
+                            return;
+                          }
+                          setRemoving(person);
+                          setRemoveOpen(true);
+                        }}
                         size="sm"
                         variant={person.revoked ? "outline" : "destructive"}
                       >
@@ -374,6 +395,58 @@ function PeoplePage() {
           </Button>
         ) : null}
       </PageSection>
+
+      {/* `removing` reste posé à la fermeture : le nom ne disparaît pas pendant l'animation. */}
+      <Dialog onOpenChange={setRemoveOpen} open={removeOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t(
+                `Retirer l'accès ${de(removing?.name ?? removing?.email ?? "")} ?`,
+                `Remove access for ${removing?.name ?? removing?.email ?? ""}?`,
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              {t(
+                `Cette personne est déconnectée et ne peut plus entrer. ${PRODUCT} n'a plus accès à ses comptes, comme la messagerie ou l'agenda, et ses tâches programmées sont mises en pause. Ses conversations sont conservées.`,
+                `This person is signed out and can't come back in. ${PRODUCT} loses access to their accounts, such as mail or calendar, and their scheduled tasks are paused. Their conversations are kept.`,
+              )}
+              <span className="mt-2 block text-foreground">
+                {t(
+                  "« Rétablir » la laissera entrer de nouveau, mais il faudra reconnecter ses comptes et réactiver ses tâches programmées.",
+                  "“Restore” lets them back in, but their accounts have to be connected again and their scheduled tasks turned back on.",
+                )}
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              onClick={() => setRemoveOpen(false)}
+              size="sm"
+              variant="ghost"
+            >
+              {t("Annuler", "Cancel")}
+            </Button>
+            <Button
+              disabled={setAccess.isPending}
+              onClick={() => {
+                if (!removing) return;
+                // Réussi ou non, la page dit le résultat : la fenêtre se ferme.
+                setAccess.mutate(
+                  { userId: removing.id, revoked: true },
+                  { onSettled: () => setRemoveOpen(false) },
+                );
+              }}
+              size="sm"
+              variant="destructive"
+            >
+              {setAccess.isPending
+                ? t("Retrait…", "Removing…")
+                : t("Retirer l'accès", "Remove access")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageShell>
   );
 }

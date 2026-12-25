@@ -2451,9 +2451,18 @@ demande. Le registre indique `actor_removed` ou `actor_unverified` quand il peut
 le refus. Vérifiez dans l'application le résultat d'une action déjà envoyée avant le retrait.
 Les résultats déjà transmis ne sont pas effacés.
 
-**Rétablir** rend l'accès, mais ne remet pas les tâches programmées en marche : rien ne distingue
-celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
-ligne du registre. La personne les réactive elle-même, depuis sa page des tâches programmées.
+**Avant de retirer** (#2239). **Retirer** ouvre une fenêtre qui nomme la personne et dit ce qui
+s'arrête. Rien ne part avant **Retirer l'accès**. Escouade cesse alors d'utiliser ses comptes
+connectés : messagerie, agenda, et chaque application qu'elle avait reliée. Leurs accès sont révoqués
+dans le coffre ; le [guide du RSSI](rssi.md) dit ce qui reste en base, et ce qu'il faut fermer chez le
+fournisseur. Ses conversations sont conservées.
+
+**Rétablir** rend l'accès, mais pas ces comptes : la personne reconnecte les siens, et l'exploitant
+repose ceux qu'il avait posés pour elle. Les tâches programmées ne sont pas remises en marche non
+plus : rien ne distingue celles que le retrait a arrêtées de celles que la personne avait déjà mises
+en pause, hors de la ligne du registre. La personne les réactive elle-même, depuis sa page des
+tâches programmées. Ses objectifs n'étaient pas en pause : ils repartent au déclencheur suivant. Un
+réveil échu pendant le retrait est perdu ; les autres partiront à leur heure.
 
 Une demande de validation encore en attente au moment du retrait reste en attente : la personne
 retirée ne peut plus y répondre, et les canaux de remise (Slack, SMS, téléphone) ne lui écrivent
