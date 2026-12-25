@@ -5014,7 +5014,7 @@ d'application, si la messagerie en délivre).
 2. **Administration → Applications → Messagerie** : activer la messagerie, puis donner ses outils aux
    collègues IA voulus (**Donner des outils…**).
 3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
-   serveur. Un agent sans accès lit dans la conversation qu'il doit vous le demander (#2216). Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
+   serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
    jamais en argument, et refuse une entrée qui est un terminal : le mot de passe s'y afficherait.
    L'agent est désigné par l'adresse avec laquelle il se connecte à Escouade :
 
@@ -5025,6 +5025,8 @@ d'application, si la messagerie en délivre).
    # Pour le retirer :
    bun --env-file=../.env scripts/messagerie-acces.ts retirer agent@ministere.fr
    ```
+
+   Un agent sans accès lit dans la conversation qu'il doit le demander à l'administrateur (#2216).
 
    Avec la composition Docker, le script est dans l'image du serveur, qui a déjà `DATABASE_URL` et
    `KEY_ENCRYPTION_KEY` : remplacer `bun --env-file=../.env scripts/messagerie-acces.ts` par
@@ -5356,7 +5358,7 @@ autres serveurs CalDAV (BlueMind, SOGo, Nextcloud, Zimbra, Radicale).
 2. **Administration → Applications → Agenda** : activer l'agenda, puis donner ses outils aux
    collègues IA voulus (**Donner des outils…**).
 3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
-   serveur. Un agent sans accès lit dans la conversation qu'il doit vous le demander (#2216). Le script lit deux lignes sur son entrée standard (l'identifiant, puis le secret), jamais
+   serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le secret), jamais
    en argument, et refuse une entrée qui est un terminal :
 
    ```bash
@@ -5366,6 +5368,8 @@ autres serveurs CalDAV (BlueMind, SOGo, Nextcloud, Zimbra, Radicale).
    # Pour le retirer :
    bun --env-file=../.env scripts/agenda-acces.ts retirer agent@ministere.fr
    ```
+
+   Un agent sans accès lit dans la conversation qu'il doit le demander à l'administrateur (#2216).
 
    Avec la composition Docker : `docker compose exec -T -w /app/server server bun
    scripts/agenda-acces.ts` (même tube, mêmes arguments). Un troisième argument donne l'adresse de

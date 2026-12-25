@@ -1,4 +1,3 @@
-import { accesAbsent } from "@openbot/shared/acces-absent";
 import type { ActivityMessage, Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import {
@@ -180,7 +179,7 @@ import {
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
-import { AccesAbsentNote } from "./acces-absent";
+import { AccesAbsents } from "./acces-absent";
 import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
 import { ArrivalsLiveContext, useArrivedLive } from "./arrivals-live";
@@ -2518,16 +2517,7 @@ const ToolRow = memo(function ToolRow({
             />
           )}
         </Arriving>
-        {/* #2216 : hors du repli, et une seule fois par accès : la personne ne peut rien sans lui. */}
-        {[
-          ...new Set(
-            steps.map(({ result, toolCall }) =>
-              accesAbsent(toolCall.function.name, result),
-            ),
-          ),
-        ].map((acces) =>
-          acces ? <AccesAbsentNote acces={acces} key={acces} /> : null,
-        )}
+        <AccesAbsents steps={steps} />
       </TurnInFlightContext.Provider>
     </ApprovalScopeContext.Provider>
   );
