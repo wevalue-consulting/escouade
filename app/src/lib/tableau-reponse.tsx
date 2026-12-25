@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { type ComponentProps, useLayoutEffect, useRef } from "react";
 import type { ExtraProps } from "streamdown";
+import { useMenusDuTableau } from "@/lib/boutons-tableau";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -96,6 +97,7 @@ export function EnTeteDeTableau({
       observateur?.disconnect();
     };
   }, []);
+  useMenusDuTableau(entete);
   return (
     <thead
       {...reste}

@@ -276,6 +276,12 @@ test.each([
     view.container.querySelectorAll('[data-slot="conversation-header"]'),
   ).toHaveLength(1);
   expect(header.textContent).toContain(heading);
+  // Escouade (#2194) : l'en-tête d'une conversation ouverte est le titre de l'écran, et le seul.
+  if (path !== "/channel/new") {
+    const titres = [...view.container.querySelectorAll("h1")];
+    expect(titres.map((titre) => titre.textContent)).toEqual([heading]);
+    expect(header.contains(titres[0] ?? null)).toBe(true);
+  }
 });
 
 test("no app-level hook reuses a name the ui primitives give themselves", async () => {

@@ -284,6 +284,11 @@ et **Afficher en plein écran** pour un tableau. Un bloc de simple texte (un mod
 exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langage garde les deux
 (#530).
 
+**Au clavier et avec un lecteur d'écran**, les boutons copier et télécharger d'un tableau disent si
+leur liste de formats est ouverte. **Échap** la ferme, et le focus revient au bouton. Le nom du
+collègue IA et du sujet, en haut, est le titre de l'écran ; ceux d'une réponse se rangent dessous
+(#2194).
+
 **Un tableau plus large ou plus haut que son cadre** garde ses mots entiers et défile dans ce cadre
 (#1813). Une ombre sur un bord dit qu'il reste des colonnes ou des lignes de ce côté. Au clavier, allez
 au tableau avec la touche **Tab**, puis utilisez les flèches. Une longue adresse passe à la ligne dans

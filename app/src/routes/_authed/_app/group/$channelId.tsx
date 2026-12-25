@@ -41,9 +41,10 @@ function RouteComponent() {
         {header ? (
           <ChannelAvatar participantIds={header.agentIds} size={22} />
         ) : null}
-        <span className="min-w-0 truncate text-sm tracking-tight">
+        {/* Escouade (#2194) : le titre de l'écran. */}
+        <h1 className="min-w-0 truncate font-normal font-sans text-sm tracking-tight">
           {header?.name ?? t("Groupe", "Group")}
-        </span>
+        </h1>
         {available ? (
           <GroupPeopleButton channelId={channelId} key={channelId} />
         ) : null}

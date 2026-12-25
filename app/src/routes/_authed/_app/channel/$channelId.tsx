@@ -212,10 +212,11 @@ function RouteComponent() {
                   work={channel?.work}
                 />
               </motion.div>
-              <motion.span
+              {/* Escouade (#2194) : le titre de l'écran, toujours là, même le début du fil hors de la page. */}
+              <motion.h1
                 animate={{ opacity: 1, transform: "translateY(0px)" }}
                 // `relative` : le texte masqué (`ColleagueKind`) est coupé avec le nom tronqué (#1456).
-                className="relative min-w-0 text-sm tracking-tight truncate"
+                className="relative min-w-0 truncate font-normal font-sans text-sm tracking-tight"
                 initial={
                   prefersReducedMotion
                     ? false
@@ -240,7 +241,7 @@ function RouteComponent() {
                     {channel.title}
                   </span>
                 ) : null}
-              </motion.span>
+              </motion.h1>
             </div>
             <div className="flex flex-row gap-1.5">
               {/* Escouade (#505) : Nouveau sujet et Sujets, pour une conversation avec ce collègue IA seul. */}

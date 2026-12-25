@@ -40,6 +40,11 @@ test("shows the Bot's name, what it does, and that it is private", () => {
   expect(view.queryByText("Public")).toBeNull();
 });
 
+test("#2194 : sous l'en-tête d'une conversation ouverte, la présentation passe au niveau 2", () => {
+  const view = draw(<ConversationIntro agent={expenseReview} niveau="h2" />);
+  expect(view.getByRole("heading").tagName).toBe("H2");
+});
+
 test("#1055 : le titre indique l'installation sans toucher au nom du profil", () => {
   const agent = Object.freeze({
     ...expenseReview,

@@ -31,10 +31,13 @@ const HALO_ROOM = "@max-[52rem]:ps-6";
  * un premier enfant qui change pour des lignes ajoutées au-dessus (`ChatTranscript`).
  */
 export function ConversationIntro({
+  niveau: Titre = "h1",
   agent,
   children,
 }: {
   children?: ReactNode;
+  /** Escouade (#2194) : « h2 » sous un en-tête qui porte déjà le titre de la conversation. */
+  niveau?: "h1" | "h2";
   agent: {
     id: string;
     name: string;
@@ -72,9 +75,9 @@ export function ConversationIntro({
           />
         </div>
         <div className="min-w-0">
-          <h1 className="font-bold text-3xl tracking-tight">
+          <Titre className="font-bold text-3xl tracking-tight">
             {nomCollegue(agent)}
-          </h1>
+          </Titre>
           {/* Two lines at most: a role can run to a paragraph, and the intro introduces, it doesn't brief.
             The whole role is on the Bot's page and in the detail pane. */}
           {about ? (
