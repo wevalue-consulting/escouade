@@ -401,6 +401,18 @@ function documentToolResult(
 }
 
 /**
+ * Escouade (#2226) : un fichier de 0 octet. Le lecteur le disait « pas un document lisible », et la
+ * personne cherchait un problème de format : il n'y a rien dedans.
+ */
+export function fichierVide(head: string): McpCallResult {
+  return {
+    text: `${head}\n\nCe fichier est vide (0 octet) : il ne contient rien à lire.`,
+    isError: false,
+    truncated: false,
+  };
+}
+
+/**
  * Le texte d'un document téléchargé, ou une phrase qui dit au modèle pourquoi il n'y en a pas.
  * `head` ouvre le résultat (le nom, déjà échappé en tête de ligne, ou l'en-tête du connecteur) ;
  * `name` est le nom échappé pour une phrase ; `source` nomme le service, pour un téléchargement
@@ -439,6 +451,7 @@ export async function officeToolResult(input: {
     );
   }
   if (bytes === null) return refusal(officeFileRefusal("too-large", name));
+  if (bytes.byteLength === 0) return fichierVide(head);
   const extract = input.extract ?? extractOfficeText;
   const readAt = (maxCharacters: number) =>
     extract(bytes, {

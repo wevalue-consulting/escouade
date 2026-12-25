@@ -35,6 +35,7 @@ import {
 } from "../documents/droits-source";
 import {
   claimsToBeOfficeText,
+  fichierVide,
   officeToolResult,
   officeWithoutReader,
   SHEET_START_PROPERTIES,
@@ -1477,6 +1478,9 @@ async function appeler(
         };
       }
     } else {
+      // Escouade (#2226) : Fichiers type `application/x-empty` un fichier sans contenu, quel que soit
+      // son nom. Rien à télécharger.
+      if (item.size === 0) return { ...fichierVide(header), identifiers };
       if ((pdf || office) && startLine > 1) {
         return {
           ...refusal(
