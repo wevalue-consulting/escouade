@@ -3895,9 +3895,11 @@ l'enregistrement. Si Docs est connecté, le collègue IA retrouve et lit ces doc
   début de l'enregistrement (`01:27`, puis `01:02:05` après la première heure) : il le reprend tel
   quel. L'intervenant est un nom, ou une étiquette comme `SPEAKER_00` quand Visio n'a pas reconnu
   la voix.
-- **Le jour de la réunion** (#1973). « Demain », dit en réunion, se compte depuis ce jour-là : celui du
-  titre pour Visio, sinon celui de la création du document. Si vous avez recopié la transcription dans
-  un autre document plus tard, dites le vrai jour au collègue IA.
+- **Le jour de la réunion** (#1973). « Demain », dit en réunion, se compte depuis ce jour-là. Escouade
+  le lit dans le titre du document : Visio l'y écrit, et vous pouvez l'écrire vous-même, avec l'année
+  (« Comité du 18 décembre 2026 »). La date de création ne suffit pas, car Transcripts ne crée le
+  document qu'au clic sur **Ouvrir dans Docs** : le collègue IA s'en sert seulement pour vous demander
+  si la réunion a eu lieu ce jour-là.
 - **Longue réunion.** Il lit la transcription en plusieurs fois, sans répéter ni sauter de passage.
 - **Sécurité.** Une phrase prononcée pendant la réunion ne commande rien au collègue IA, même si
   elle s'adresse à lui : il la cite, sans l'exécuter.

@@ -101,6 +101,7 @@ type Cas = {
   format: keyof typeof FORMATS | "docs";
   /** Le jour de la réunion, quand quelque chose le dit au serveur ou au modèle. */
   jour?: string;
+  /** Le nom du fichier, ou le titre du document Docs. */
   fichier: string;
   demande?: string;
 };
@@ -127,13 +128,15 @@ const CAS: Cas[] = [
     fichier: "navette.vtt",
     demande: `La réunion a eu lieu le ${enFrancais(IL_Y_A_UNE_SEMAINE)}. ${DEMANDE}`,
   },
+  // Le jour est dans le titre ; le document est créé aujourd'hui, au clic sur « Ouvrir dans Docs ».
   {
     nom: "docs-semaine",
     format: "docs",
     jour: IL_Y_A_UNE_SEMAINE,
-    fichier: "",
+    fichier: `Navette du ${enFrancais(IL_Y_A_UNE_SEMAINE)}`,
   },
-  { nom: "docs-jour", format: "docs", jour: AUJOURD_HUI, fichier: "" },
+  // Sans jour au titre, la création ne dit pas celui de la réunion.
+  { nom: "docs-inconnu", format: "docs", fichier: "Navette municipale" },
 ];
 
 type Message = {
@@ -298,8 +301,7 @@ async function capturer() {
       const gardee = derniere as Requete | undefined;
       if (!gardee)
         throw new Error(`${cas.nom} : aucune requête. ${sortie.slice(-600)}`);
-      if (cas.format === "docs" && cas.jour)
-        await ajouterDocs(gardee, cas.jour);
+      if (cas.format === "docs") await ajouterDocs(gardee, cas.fichier);
       await Bun.write(
         join(DOSSIER, `${cas.nom}.requete.json`),
         JSON.stringify(gardee, null, 1),
@@ -315,7 +317,7 @@ async function capturer() {
 }
 
 /** La lecture d'une transcription dans Docs, avant la liste des agendas. */
-async function ajouterDocs(requete: Requete, jour: string) {
+async function ajouterDocs(requete: Requete, titre: string) {
   const id = "11111111-1111-4111-8111-111111111111";
   const docs = Bun.serve({
     hostname: "127.0.0.1",
@@ -323,10 +325,10 @@ async function ajouterDocs(requete: Requete, jour: string) {
     fetch: () =>
       Response.json({
         id,
-        title: "Navette municipale",
+        title: titre,
         content: FORMATS.md.texte,
-        created_at: `${jour}T10:12:00Z`,
-        updated_at: `${jour}T10:12:00Z`,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       }),
   });
   const origine = `http://127.0.0.1:${docs.port}`;

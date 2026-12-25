@@ -5,16 +5,14 @@ import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
 import { resolveAttachmentParts } from "../src/channels/attachment-parts";
 import {
   jourEcrit,
+  NOTE_JOUR_AU_DEBUT,
   NOTE_JOUR_INCONNU,
   noteDuJour,
   noteJourConnu,
+  noteJourSelonDocs,
 } from "../src/channels/jour-de-la-reunion";
 import { noteDesReperesLus } from "../src/channels/reperes-transcription";
-import {
-  meetingTitleOf,
-  transcriptOf,
-  transcriptPart,
-} from "../src/plugins/lasuite-docs-transcription";
+import { callTool as lireDansDocs } from "../src/plugins/lasuite-docs";
 import {
   TRANSCRIPTS,
   TRANSCRIPTS_TITRE,
@@ -38,13 +36,17 @@ describe("le jour écrit, jamais deviné", () => {
       "comité 18-12-2026.vtt",
       "comité du 18.12.2026.md",
       "Comité du 18 décembre 2026.md",
+      "Comité du 18/12/2026",
       "comite-18-decembre-2026.srt",
       "2026-12-18 comité (2026-12-18).srt",
     ])
       expect([nom, jourEcrit([nom], LE_25)]).toEqual([nom, "2026-12-18"]);
-    expect(jourEcrit(["Comité du 1er décembre 2026"], LE_25)).toBe(
-      "2026-12-01",
-    );
+    for (const nom of ["Comité du 1er décembre 2026", "Comité du 1/12/2026"])
+      expect(jourEcrit([nom], LE_25)).toBe("2026-12-01");
+    // Le 26 a déjà commencé à UTC+14.
+    expect(
+      jourEcrit(["comite-2026-12-26.srt"], new Date("2026-12-25T10:00:00Z")),
+    ).toBe("2026-12-26");
   });
 
   test("sans année, impossible, à venir ou contredite : aucun jour", () => {
@@ -54,6 +56,9 @@ describe("le jour écrit, jamais deviné", () => {
       "comite-18-12.srt",
       "comite-2026-02-31.srt",
       "comite-2027-01-08.srt",
+      "comite-2026-12-26.srt",
+      "Séminaire du 17 au 18 décembre 2026",
+      "Comité 11/12/2026, relu le 18 décembre 2026",
       "comite-2026-12-18-corrige-2026-12-19.srt",
       "dossier-120261218.srt",
       "202612181.srt",
@@ -162,27 +167,75 @@ describe("ce que reçoit le modèle", () => {
     ).toEndWith(`\n${noteJourConnu("2026-12-18", PAR_LE_FICHIER)}`);
   });
 
-  test("lue dans Docs : le titre de Visio, sinon la création du document, à chaque partie", () => {
-    const partie = (titre: string, contenu: string, cree: string | null) => {
-      const lu = transcriptOf(titre, contenu);
-      if (!lu) throw new Error("transcription attendue");
-      const vue = transcriptPart(lu, meetingTitleOf(titre), 2, cree);
-      return "text" in vue ? vue.text : "";
-    };
-    // Le titre passe devant la création, qui peut dater d'une copie.
+  test("la suite d'un WebVTT lu dans un service renvoie au début, qui a pu donner le jour", () => {
+    const suite = "00:02.000 --> 00:04.000\nEt le budget lundi.\n";
+    expect(noteDesReperesLus(VTT_MIME, "comite.vtt", suite)).toEndWith(
+      `\n${NOTE_JOUR_AU_DEBUT}`,
+    );
     expect(
-      partie(VISIO_NOMMEE_TITRE, VISIO_NOMMEE, "2026-12-20T09:00:00Z"),
-    ).toContain(noteJourConnu("2026-12-08", "the title Visio wrote"));
-    const creation = "the day this document was created in Docs";
-    expect(
-      partie(TRANSCRIPTS_TITRE, TRANSCRIPTS, "2026-12-09T10:12:00Z"),
-    ).toContain(noteJourConnu("2026-12-09", creation));
-    expect(
-      partie("Transcription", VISIO_ETIQUETTES, "2026-12-01T15:30:00Z"),
-    ).toContain(noteJourConnu("2026-12-01", creation));
-    for (const cree of [null, "hier", "2099-01-01T00:00:00Z"])
-      expect(partie(TRANSCRIPTS_TITRE, TRANSCRIPTS, cree)).toContain(
-        NOTE_JOUR_INCONNU,
+      noteDesReperesLus(VTT_MIME, "comite-2026-12-18.vtt", suite),
+    ).toEndWith(`\n${noteJourConnu("2026-12-18", PAR_LE_FICHIER)}`);
+  });
+
+  test("lue dans Docs par read_document : le jour du titre, sinon la création comme une question, à chaque partie", async () => {
+    const id = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+    let document: Record<string, unknown> = {};
+    const docs = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ id, ...document }),
+    });
+    const origine = `http://127.0.0.1:${docs.port}`;
+    const lire = async (
+      title: string,
+      content: string,
+      created_at: unknown,
+    ) => {
+      document = { title, content, created_at };
+      const lu = await lireDansDocs(
+        { url: `${origine}/external_api/v1.0`, token: "jeton" },
+        "read_document",
+        { documentId: id, fromPassage: 2 },
+        {
+          LASUITE_DOCS_URL: origine,
+          LASUITE_OIDC_AUTHORIZATION_URL: `${origine}/auth`,
+          LASUITE_OIDC_TOKEN_URL: `${origine}/token`,
+          MCP_ALLOWED_HOSTS: "127.0.0.1",
+        },
       );
+      expect(lu.isError).toBe(false);
+      return lu.text;
+    };
+    try {
+      const titre = "the title of the document";
+      // Créé cinq jours après la réunion : le titre décide.
+      expect(
+        await lire(
+          "Comité du 8 décembre 2026",
+          TRANSCRIPTS,
+          "2026-12-13T09:00:00Z",
+        ),
+      ).toContain(noteJourConnu("2026-12-08", titre));
+      expect(
+        await lire(VISIO_NOMMEE_TITRE, VISIO_NOMMEE, "2026-12-08T11:00:00Z"),
+      ).toContain(noteJourConnu("2026-12-08", titre));
+      for (const [nom, contenu] of [
+        [TRANSCRIPTS_TITRE, TRANSCRIPTS],
+        ["Transcription", VISIO_ETIQUETTES],
+        // Un titre d'après la création : l'un des deux se trompe.
+        ["Comité du 20 décembre 2026", TRANSCRIPTS],
+      ] as const) {
+        const lu = await lire(nom, contenu, "2026-12-13T09:00:00Z");
+        expect(lu).toContain(noteJourSelonDocs("2026-12-13"));
+        expect(lu).not.toContain("tomorrow is");
+      }
+      for (const cree of [undefined, "hier"]) {
+        const lu = await lire(TRANSCRIPTS_TITRE, TRANSCRIPTS, cree);
+        expect(lu).toContain(NOTE_JOUR_INCONNU);
+        expect(lu).not.toContain("[document created");
+      }
+    } finally {
+      docs.stop(true);
+    }
   });
 });

@@ -1890,12 +1890,10 @@ async function appeler(
         "startCharacter does not apply to a meeting transcription from Visio or Transcripts: read it by passages, with fromPassage.",
       );
     if (transcript) {
-      const part = transcriptPart(
-        transcript,
-        meeting,
-        fromPassage,
-        docsTimestampOf(document.created_at),
-      );
+      const part = transcriptPart(transcript, meeting, fromPassage, {
+        title: title,
+        createdAt: document.created_at,
+      });
       if ("beyond" in part)
         return failure(
           `This transcription has ${part.beyond} passages: fromPassage ${fromPassage} is past its end, so there is nothing more to read.`,

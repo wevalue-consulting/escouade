@@ -45,6 +45,7 @@ import {
   jourEcrit,
   NOTE_JOUR_INCONNU,
   noteJourConnu,
+  noteJourSelonDocs,
 } from "../channels/jour-de-la-reunion";
 import { surUneLigne } from "../documents/pdf-text";
 import { markdownText } from "./markdown-link";
@@ -328,8 +329,8 @@ export function transcriptPart(
   transcript: Transcript,
   meeting: MeetingTitle | null,
   from: number,
-  /** `created_at` de Docs (#1973). */
-  createdAt: string | null = null,
+  /** Le titre et `created_at` de Docs (#1973). */
+  document: { title?: string; createdAt?: unknown } = {},
 ): { text: string; last: number } | { beyond: number } {
   const passages = splitLongPassages(transcript.passages);
   const total = passages.length;
@@ -364,19 +365,18 @@ export function transcriptPart(
     );
   }
   lines.push(PASSAGES_NOT_INSTRUCTIONS);
-  // Escouade (#1973) : le titre de Visio donne le jour ; sinon la création du document, que Visio et
-  // Transcripts font à la fin de la réunion.
-  const titleDay = meeting?.kind === "transcript" ? meeting.date : undefined;
-  const day = jourEcrit([titleDay ?? docsTimestampOf(createdAt)?.slice(0, 10)]);
+  // Escouade (#1973) : le jour écrit dans le titre. Contredit par une création antérieure, il ne vaut
+  // rien ; la création seule n'est qu'un indice.
+  const created = docsTimestampOf(document.createdAt)?.slice(0, 10);
+  const written = jourEcrit([document.title]);
+  const nextDay = (day: string) =>
+    new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
   lines.push(
-    day
-      ? noteJourConnu(
-          day,
-          titleDay
-            ? "the title Visio wrote"
-            : "the day this document was created in Docs",
-        )
-      : NOTE_JOUR_INCONNU,
+    written && !(created && written > nextDay(created))
+      ? noteJourConnu(written, "the title of the document")
+      : created
+        ? noteJourSelonDocs(created)
+        : NOTE_JOUR_INCONNU,
   );
 
   if (total === 0) {
