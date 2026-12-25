@@ -222,6 +222,7 @@ import {
   type SujetsPrecedents,
 } from "./sujet-separation";
 import { TeamBotConsentCard } from "./team-bot-consent";
+import { AccesAbsents } from "./acces-absent";
 import {
   dropRepeatedAppCards,
   groupToolSteps,
@@ -2516,6 +2517,7 @@ const ToolRow = memo(function ToolRow({
             />
           )}
         </Arriving>
+        <AccesAbsents steps={steps} />
       </TurnInFlightContext.Provider>
     </ApprovalScopeContext.Provider>
   );

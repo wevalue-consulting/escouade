@@ -5026,6 +5026,8 @@ d'application, si la messagerie en délivre).
    bun --env-file=../.env scripts/messagerie-acces.ts retirer agent@ministere.fr
    ```
 
+   Un agent sans accès lit dans la conversation qu'il doit le demander à l'administrateur (#2216).
+
    Avec la composition Docker, le script est dans l'image du serveur, qui a déjà `DATABASE_URL` et
    `KEY_ENCRYPTION_KEY` : remplacer `bun --env-file=../.env scripts/messagerie-acces.ts` par
    `docker compose exec -T -w /app/server server bun scripts/messagerie-acces.ts` (même tube,
@@ -5366,6 +5368,8 @@ autres serveurs CalDAV (BlueMind, SOGo, Nextcloud, Zimbra, Radicale).
    # Pour le retirer :
    bun --env-file=../.env scripts/agenda-acces.ts retirer agent@ministere.fr
    ```
+
+   Un agent sans accès lit dans la conversation qu'il doit le demander à l'administrateur (#2216).
 
    Avec la composition Docker : `docker compose exec -T -w /app/server server bun
    scripts/agenda-acces.ts` (même tube, mêmes arguments). Un troisième argument donne l'adresse de

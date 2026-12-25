@@ -37,6 +37,7 @@ import {
 } from "../approvals/mail";
 import { APPROVAL_PREVIEW_CHARS, hidesSecret } from "../approvals/types";
 import { normalizeDomain } from "../auth/email-domain";
+import { ACCES_MESSAGERIE_ABSENT } from "@openbot/shared/acces-absent";
 import { hasPdfSignature } from "../channels/attachment-mime";
 import { cutAtCodeUnits } from "../channels/text";
 import {
@@ -2973,10 +2974,7 @@ async function accesPourAppel(personne: string): Promise<AccesMessagerie> {
     return refuser(
       `Le coffre de la messagerie n'est pas branché sur ce serveur. ${RIEN}`,
     );
-  if (!acces)
-    return refuser(
-      `Aucun accès à la messagerie n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose. ${RIEN}`,
-    );
+  if (!acces) return refuser(ACCES_MESSAGERIE_ABSENT);
   return acces;
 }
 

@@ -1,3 +1,4 @@
+import { accesAbsent, accesAbsentPourPersonne } from "./acces-absent";
 import {
   APPROVAL_CARD_DEPTH,
   APPROVAL_CARD_ENTRIES,
@@ -740,6 +741,9 @@ export function outcomeForPerson(
 ): string {
   const known = FOR_PERSON.get(text.trim());
   if (known) return known[language];
+  // Escouade (#2216) : l'accès à la messagerie ou à l'agenda n'est pas posé pour cette personne.
+  const acces = accesAbsent(text.trim());
+  if (acces) return accesAbsentPourPersonne(acces, language);
   if (encadree(text.trim(), PARENT_ILLISIBLE))
     return PARENT_ILLISIBLE_POUR_PERSONNE[language];
   for (const [forme, dit] of NON_MONTRE_POUR_PERSONNE)
