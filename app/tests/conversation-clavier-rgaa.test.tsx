@@ -478,6 +478,54 @@ test("après un numéro, un focus qui part puis revient par un lecteur d'écran 
   expect(radio("Refuser").checked).toBe(true);
 });
 
+for (const choix of ["on", "off"] as const) {
+  test(`raccourcis ${choix} : Espace sur le bouton envoie la réponse qu'Espace vient de cocher`, async () => {
+    const { envois, radio, vue } = dessiner(choix);
+    const clavier = userEvent.setup({ document });
+    act(() => radio("Refuser").focus());
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await clavier.keyboard(" ");
+    // Le lecteur d'écran passe au bouton, sans touche non plus.
+    act(() => vue.getByRole("button", { name: "Refuser" }).focus());
+    await clavier.keyboard(" ");
+    expect(envois).toEqual(["deny"]);
+  });
+
+  test(`raccourcis ${choix} : au retour d'un autre onglet, la carte est toujours à la personne`, async () => {
+    const { envois, radio } = dessiner(choix);
+    const clavier = userEvent.setup({ document });
+    const reponse = radio("Autoriser une fois");
+    await allerA(clavier, reponse);
+    // Que Tab ne soit plus un geste récent.
+    await act(() => Bun.sleep(600));
+    act(() => {
+      window.dispatchEvent(new FocusEvent("blur"));
+      reponse.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    await clavier.keyboard("2{Enter}");
+    expect(envois).toEqual(["deny"]);
+  });
+}
+
+test("deux demandes : un refus tapé du bouton de l'ancienne se corrige aussitôt sur la récente", async () => {
+  const { envois, vue } = dessiner("on", 2);
+  const clavier = userEvent.setup({ document });
+  const [ancienne] = vue.getAllByRole("group");
+  if (!ancienne) throw new Error("deux cartes attendues");
+  await allerA(
+    clavier,
+    within(ancienne).getByRole("radio", { name: "Autoriser une fois" }),
+  );
+  await clavier.keyboard("1");
+  await allerA(
+    clavier,
+    vue.getByRole("button", { name: "Autoriser une fois" }),
+  );
+  await act(() => Bun.sleep(600));
+  await clavier.keyboard("21{Enter}");
+  expect(envois).toEqual(["allow"]);
+});
+
 test("un focus rendu à la carte par le geste de la personne n'attend pas", async () => {
   for (const geste of ["{Escape}", "bouton", "souris"] as const) {
     const { envois, radio, vue } = dessiner();

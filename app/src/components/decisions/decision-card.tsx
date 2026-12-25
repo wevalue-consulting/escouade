@@ -216,6 +216,8 @@ export function DecisionCard({
   const ecoute = waiting && !submitting;
   useEffect(() => {
     if (!ecoute) return;
+    const surLaCarte = (cible: EventTarget | null) =>
+      cible instanceof Node && (card.current?.contains(cible) ?? false);
     const frappe = (event: globalThis.KeyboardEvent) => {
       // Maj seule précède un chiffre en AZERTY : ce n'est pas une frappe.
       if (TOUCHES_SANS_EFFET.has(event.key)) return;
@@ -238,7 +240,12 @@ export function DecisionCard({
         amenee.current = false;
         return;
       }
-      if (enAttente.current) {
+      // Espace sur le bouton de cette carte envoie la réponse, comme Entrée.
+      const surLeBouton =
+        event.key === " " &&
+        event.target instanceof HTMLButtonElement &&
+        surLaCarte(event.target);
+      if (enAttente.current && !surLeBouton) {
         enAttente.current = false;
         shortcutChoice.current = undefined;
         localChoice.current = undefined;
@@ -256,13 +263,21 @@ export function DecisionCard({
         else enAttente.current = true;
       }
     };
-    const surLaCarte = (cible: EventTarget | null) =>
-      cible instanceof Node && (card.current?.contains(cible) ?? false);
     const pointeur = (event: PointerEvent) => {
       dernierGeste.current = event.timeStamp;
       if (surLaCarte(event.target)) amenee.current = false;
     };
+    // Au retour d'un autre onglet, le navigateur rend le focus au même élément : rien n'a changé.
+    let avantDePartir: Element | null = null;
+    // Sans capture : seul le départ de la fenêtre arrive ici, celui d'un champ ne remonte pas.
+    const depart = () => {
+      avantDePartir = document.activeElement;
+    };
     const arrivee = (event: FocusEvent) => {
+      const retour =
+        event.relatedTarget === null && event.target === avantDePartir;
+      avantDePartir = null;
+      if (retour) return;
       if (!surLaCarte(event.target)) amenee.current = false;
       else if (!surLaCarte(event.relatedTarget)) {
         parNumero.current = false;
@@ -273,10 +288,12 @@ export function DecisionCard({
     window.addEventListener("keydown", frappe, true);
     window.addEventListener("pointerdown", pointeur, true);
     window.addEventListener("focusin", arrivee, true);
+    window.addEventListener("blur", depart);
     return () => {
       window.removeEventListener("keydown", frappe, true);
       window.removeEventListener("pointerdown", pointeur, true);
       window.removeEventListener("focusin", arrivee, true);
+      window.removeEventListener("blur", depart);
     };
   }, [ecoute]);
   useEffect(() => {
@@ -478,9 +495,11 @@ export function DecisionCard({
             if (
               card.current?.contains(focus) ||
               focus?.hasAttribute("data-decision-submit")
-            )
+            ) {
               pickByNumber(digit);
-            else pickFromPage(digit, focus === document.body);
+              // Du bouton d'une autre carte, le geste était voulu : la suite reste à la personne.
+              amenee.current = false;
+            } else pickFromPage(digit, focus === document.body);
           },
           options: { preventDefault: false },
         }));
