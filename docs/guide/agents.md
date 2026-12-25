@@ -3145,9 +3145,10 @@ le déclencher sans que vous le vouliez. **Paramètres → Raccourcis clavier**,
 d'une seule touche**, le coupe : Maj+N ne fait plus rien. La même ligne coupe les touches seules
 d'une carte de réponse (#2191). Par défaut, taper hors d'un champ le numéro d'une réponse, puis
 Entrée, répond à la carte la plus récente, après une seconde sans frappe : ce que vous tapez pour
-autre chose quand elle arrive ne lui répond pas. Une fois la ligne coupée, il faut d'abord aller sur
-la carte avec Tab. Les raccourcis avec Ctrl ou ⌘, comme **Ctrl+K**, marchent toujours. Le choix suit
-votre compte, sur tous vos appareils (#1467).
+autre chose quand elle arrive ne lui répond pas. Une limite : après une pause, un numéro suivi
+aussitôt d'Entrée compte comme une réponse, même tapé pour autre chose. Une fois la ligne coupée, il
+faut d'abord aller sur la carte avec Tab. Les raccourcis avec Ctrl ou ⌘, comme **Ctrl+K**, marchent
+toujours. Le choix suit votre compte, sur tous vos appareils (#1467).
 
 Tant que vous n'avez parlé à aucun collègue IA, la barre le dit et propose **Voir les collègues
 IA**.
