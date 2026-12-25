@@ -167,8 +167,8 @@ import {
   unfinishedOf,
   unofferedTool,
 } from "@/lib/plugins/tool-result";
-import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
 import { useResultVisibility } from "@/lib/product-telemetry";
+import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
 import {
   type Lectures,
   replyMarkdownComponents,
@@ -182,6 +182,7 @@ import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
 import { ArrivalsLiveContext, useArrivedLive } from "./arrivals-live";
+import { NoteTotal } from "./note-total";
 import { isBrowserStep } from "./browser-activity";
 import {
   attachmentModality,
@@ -1322,6 +1323,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
               ))}
             </div>
           )}
+          {finished ? <NoteTotal text={copyText} /> : null}
           {finished ? (
             <AnswerActions
               justFinished={!finishedOnArrival}
