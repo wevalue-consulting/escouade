@@ -22,6 +22,7 @@ import { motifDuPartagePrive } from "@/lib/audit/partage-prive";
 import { motifDuRefusDeRelais } from "@/lib/audit/relais";
 import { silenceOf } from "@/lib/audit/silence";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
+import { capabilityTitle } from "@/lib/enterprise/capability-words";
 import { intlLocale, t } from "@/lib/i18n";
 import {
   appToolsWords,
@@ -538,12 +539,12 @@ function givenWithoutAsking(event: AuditEvent): boolean {
  * they carried the title name the permission by its key.
  */
 function permissionSubject(payload: Record<string, unknown>): string {
-  const title =
-    typeof payload.title === "string"
-      ? payload.title
-      : typeof payload.capability === "string"
-        ? payload.capability
-        : "";
+  const capability =
+    typeof payload.capability === "string" ? payload.capability : "";
+  const title = capabilityTitle(
+    capability,
+    typeof payload.title === "string" ? payload.title : capability,
+  );
   const scope =
     payload.scopeKind === "organization"
       ? t("Tout le monde", "Everybody")

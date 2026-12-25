@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { PRODUCT, queProduit } from "@/lib/product-name";
+import { capabilityWords } from "./capability-words";
 
 export type CapabilityKey =
   | "useBots"
@@ -231,24 +232,6 @@ export function networkReplayQueryOptions(candidate: NetworkCandidate) {
         ),
       }),
   });
-}
-
-/**
- * Escouade (#225, spec 13 §5) : le titre et la description d'une permission, dans la langue de
- * l'interface quand l'interface les connaît. Le serveur les écrit en anglais ; « Connexions sans
- * redemander » passe par `t()`, comme le veut la spec 11.
- */
-export function capabilityWords(setting: CapabilitySetting): CapabilitySetting {
-  if (setting.capability === "savedLoginGrants")
-    return {
-      ...setting,
-      title: t("Connexions sans redemander", setting.title),
-      description: t(
-        "Une personne peut permettre à un collègue IA de se connecter à un site avec l'un de ses identifiants enregistrés, sans lui redemander, quand personne ne regarde.",
-        setting.description,
-      ),
-    };
-  return setting;
 }
 
 export function enterpriseOverviewQueryOptions() {

@@ -27,7 +27,7 @@ export const Route = createFileRoute("/_authed/admin/permissions_/describe")({
 });
 
 const BACK = {
-  label: t("Permissions", "Permissions"),
+  label: t("Autorisations", "Permissions"),
   linkProps: { to: "/admin/permissions" as const },
 };
 
@@ -87,7 +87,7 @@ function DescribePermissionsPage() {
     <PageShell
       backButton={BACK}
       description={t(
-        "Dites qui peut utiliser quoi, et votre modèle écrit les changements de permissions. Rien ne change tant que vous ne les enregistrez pas.",
+        "Dites qui peut utiliser quoi, et votre modèle écrit les changements d'autorisations. Rien ne change tant que vous ne les enregistrez pas.",
         "Say who may use what, and your model writes the permission changes. Nothing changes until you save them.",
       )}
       title={t("Décrire qui peut faire quoi", "Describe who can do what")}
@@ -163,7 +163,7 @@ function DescribePermissionsPage() {
                   "What these changes do",
                 )}
                 passed={t(
-                  "Vérifiés. Chaque changement nomme une permission, un rôle ou un groupe de ce déploiement.",
+                  "Vérifiés. Chaque changement nomme une autorisation, un rôle ou un groupe de ce déploiement.",
                   "Checks. Every change names a permission, role or group this deployment has.",
                 )}
                 warning={written.warning}

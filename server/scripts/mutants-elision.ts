@@ -174,12 +174,15 @@ const MUTANTS: Mutant[] = [
   },
 
   // Les écrans de gestion.
-  site(
-    "l'aperçu des permissions n'élide plus le titre sans activité",
-    "app/src/components/admin/controls/describe-capabilities.tsx",
-    `n'enregistre pas l'utilisation \${de(data.activity.unmapped.map((entry) => entry.title).join(", "))}`,
-    [GESTION],
-  ),
+  // #2240 : la phrase liste les noms après deux-points, il n'y a plus d'élision à perdre.
+  {
+    name: "l'aperçu des autorisations ne nomme plus celles sans activité",
+    group: "écran",
+    file: "app/src/components/admin/controls/describe-capabilities.tsx",
+    from: `l'utilisation de ces autorisations : \${data.activity.unmapped.map((entry) => entry.title).join(", ")}.`,
+    to: "l'utilisation de ces autorisations.",
+    suites: [GESTION],
+  },
   site(
     "la relecture des droits n'élide plus le nom du collègue IA",
     "app/src/components/manage/describe-grants.tsx",

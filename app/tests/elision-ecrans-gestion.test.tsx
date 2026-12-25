@@ -52,7 +52,7 @@ test("la simulation nomme le groupe choisi dans la puce", () => {
   expect(page.getByText("Tout membre d'Archives")).toBeTruthy();
 });
 
-test("l'aperçu des permissions élide le premier titre sans activité enregistrée", () => {
+test("l'aperçu des autorisations nomme celles sans activité enregistrée, sans élision à faire", () => {
   const aperçu: CapabilityPreview = {
     check: { ok: true },
     counts: { people: 0, losing: 0, gaining: 0, keeping: 0, unchanged: 0 },
@@ -72,7 +72,9 @@ test("l'aperçu des permissions élide le premier titre sans activité enregistr
       <Aperçu />
     </QueryClientProvider>,
   );
-  expect(page.getByText(/l'utilisation d'Ordinateur/)).toBeTruthy();
+  expect(
+    page.getByText(/l'utilisation de ces autorisations : Ordinateur\./),
+  ).toBeTruthy();
 });
 
 test("les déclencheurs élident le dépôt et le premier expéditeur sans modifier leur nom", () => {

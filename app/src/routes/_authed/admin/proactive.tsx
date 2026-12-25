@@ -176,7 +176,7 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
             "These apply to everybody. To change who gets check-ins by role or group, use ",
           )}
           <Link className="underline" to="/admin/permissions">
-            {t("Permissions", "Permissions")}
+            {t("Autorisations", "Permissions")}
           </Link>
           .
         </>

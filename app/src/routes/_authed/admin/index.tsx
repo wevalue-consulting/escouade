@@ -194,7 +194,7 @@ const SECTIONS: {
         linkOptions: { to: "/admin/people" },
       },
       {
-        title: t("Permissions", "Permissions"),
+        title: t("Autorisations", "Permissions"),
         description: t(
           "Choisissez ce que les agents peuvent faire avec les collègues IA, pour tout le monde et par rôle ou groupe.",
           "Choose what people may do with Bots, for everybody and per role or group.",
