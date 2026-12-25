@@ -212,7 +212,7 @@ ses appels.
 ## 3. La sortie de réunion (1 minute 45)
 
 **Ce qu'on fait.** Revenez au compte rendu : **Sujets**, en haut de la conversation, puis le sujet marqué
-d'un point. Le modèle lui donne son titre, « Brouillon de compte rendu de réunion » aux deux répétitions.
+d'un point. Le sujet prend le nom du fichier : « Compte rendu : littoral ».
 Tant que la réponse n'est pas finie, il n'a pas de point, et il porte le début de la demande : « Prépare ici
 un brouillon… ». Ne passez pas par la ligne de l'Assistant général, dans la barre de gauche : elle rouvre
 le dernier sujet où vous avez écrit, celui des écoles. La réponse s'ouvre sur sa fin : remontez pour

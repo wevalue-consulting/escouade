@@ -3147,7 +3147,11 @@ IA**.
 et seulement là ; elles restent après un redémarrage du serveur. Une conversation ancienne, que vous
 n'avez pas rouverte depuis longtemps, s'ouvre entière, comme une récente. Une conversation n'est
 visible que par vous, sauf une conversation de groupe : chaque personne que vous y ajoutez la lit
-entière (voir [Conversation de groupe](#conversation-de-groupe)). Son titre, proposé par le modèle, est en français (un groupe où il y a d'autres personnes n'en reçoit pas). Rien de ce qu'elle
+entière (voir [Conversation de groupe](#conversation-de-groupe)). Son titre, proposé par le modèle, est en français (un groupe où il y a d'autres personnes n'en reçoit pas). Un sujet
+ouvert par **Préparer le compte rendu** prend le nom du fichier joint, par exemple « Compte rendu :
+comite-littoral » : cherchez-le ainsi. Si ce nom ne dit rien (`transcript.srt`), il prend le titre du
+compte rendu, s'il nomme la réunion. Sinon, la date écrite dans le nom du fichier, ou à défaut celle de
+votre demande : « Compte rendu demandé le 24 décembre 2026, 14 h 10 » (#2215). Rien de ce qu'elle
 contient ne s'en efface quand vous écrivez : ni les interfaces que le collègue IA a dessinées, ni
 un message que l'écran ne sait pas afficher, ni les derniers tours qu'un autre onglet a ajoutés.
 Le résultat d'une étape non plus : seule une réponse provisoire, celle d'une étape encore en

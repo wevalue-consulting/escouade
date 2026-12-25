@@ -9,6 +9,10 @@
  */
 
 import type { TokenUsage } from "@ag-ui/client";
+import {
+  isMinutesMessage,
+  isMinutesRequest,
+} from "@openbot/shared/meeting-minutes";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { and, asc, eq, isNotNull, isNull, notExists, sql } from "drizzle-orm";
 import { refusDeTitrage } from "../consommation/budget";
@@ -256,6 +260,7 @@ async function summariseOne(
       title: channels.title,
       summary: channels.summary,
       aPlusieurs: A_PLUSIEURS,
+      ouvertLe: channels.createdAt,
     })
     .from(channels)
     .where(eq(channels.id, channelId));
@@ -289,8 +294,11 @@ async function summariseOne(
   // #1269. La lecture puis le départ du modèle peuvent être séparés par
   // une attente. Un refus clôt cette tâche. Une panne remonte à la file.
   if (await options.ecart(owner.userId)) return "title access refused";
-  const excerpt = await openingOf(options.transcript, owner);
-  if (!excerpt) return { readAt: existing.readAt };
+  const opening = await openingOf(options.transcript, owner, existing.ouvertLe);
+  if (!opening) return { readAt: existing.readAt };
+  if ("title" in opening)
+    return await ecrireLeTitre(options.database, channelId, opening.title);
+  const { excerpt } = opening;
 
   // Le titre est un nouvel appel, même après une réponse admise. Un refus garde le
   // libellé provisoire et clôt cette tâche sans relance ni relevé de jetons fictif.
@@ -327,8 +335,15 @@ async function summariseOne(
 
   const title = titleFrom(answer);
   if (!title) return "nothing to name it with";
+  return await ecrireLeTitre(options.database, channelId, title);
+}
 
-  return await options.database.transaction<Attempt>(
+async function ecrireLeTitre(
+  database: Database,
+  channelId: string,
+  title: string,
+): Promise<Attempt> {
+  return await database.transaction<Attempt>(
     async (transaction) => {
       // Conditional, not check-then-write: a second replica changes no rows and announces nothing.
       const applied = await transaction
@@ -390,7 +405,8 @@ async function summariseOne(
 async function openingOf(
   transcript: ThreadTranscript,
   owner: { threadId: string; userId: string },
-): Promise<string | null> {
+  ouvertLe: Date,
+): Promise<{ excerpt: string } | { title: string } | null> {
   let history: Awaited<ReturnType<ThreadTranscript["getThreadMessages"]>>;
   try {
     history = await transcript.getThreadMessages({
@@ -408,9 +424,11 @@ async function openingOf(
   // Deux demandes de suite après un arrêt : seule la seconde a reçu une réponse.
   // La réponse sert de témoin, son contenu et les résultats d'outils restent ici.
   let question = "";
+  let demande: unknown;
   for (const message of history.messages) {
     if (message.role === "user") {
       question = textOf(message.content);
+      demande = message.content;
     } else if (
       question &&
       message.role === "assistant" &&
@@ -419,11 +437,148 @@ async function openingOf(
       !/^(?:approval|person-response):.+:deadline$/.test(message.id ?? "") &&
       textOf(message.content)
     ) {
+      const title = titreDuCompteRendu(
+        demande,
+        textOf(message.content),
+        ouvertLe,
+      );
+      if (title) return { title };
       const asked = readFiring(question) ?? question;
-      return oneLine(`Asked: ${asked}`, MAX_EXCERPT_GRAPHEMES);
+      return { excerpt: oneLine(`Asked: ${asked}`, MAX_EXCERPT_GRAPHEMES) };
     }
   }
   return null;
+}
+
+/**
+ * Les mots qui ne nomment aucune réunion, dans un nom de fichier ou un titre : ceux des exports (Teams,
+ * Zoom, Webex, Visio, Transcripts), d'un compte rendu et de ses rubriques, et les mots vides. Sans
+ * accent. Un nom qui n'a que ceux-là ne distingue pas deux réunions.
+ */
+const MOTS_SANS_REUNION = new Set(
+  `a an and au aux avec ce cette d dans de des du en et for from in is l la le les my of on par pour sans
+  sur the to un une with
+  anglais audio auto automatique caption captioned captions cc chat closed copie copy default defaut
+  document documents download draft en english enregistrement enregistrements export exports fichier file
+  final finale fr francais french generated gmt google live meet meeting meetings microsoft minutes minute
+  new nom note notes nouveau nouvel nouvelle original recorded recording recordings reunion reunions rev
+  saved seance session sous sub subs subtitle subtitles teams telechargement text texte titre titres
+  transcribed transcript transcription transcriptions transcripts transcripteur untitled utc version video
+  visio visioconference visios webex webvtt zoom
+  docx m4a md mp3 mp4 srt txt vtt wav
+  action actions brouillon compte comptes confirmer cr date decision decisions diffusion duree ecartees
+  extrait heure integral jour ordre participants point points projet propositions provisoire rendu rendus
+  synthese validation
+  completer detaille detaillee diffuse non rec review synthetique`.split(/\s+/),
+);
+
+/** Ce texte a-t-il un mot qui nomme la réunion ? Ni un mot de la liste, ni une date, ni un identifiant. */
+function nommeUneReunion(texte: string): boolean {
+  return texte
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .some(
+      (mot) =>
+        !MOTS_SANS_REUNION.has(mot) &&
+        !/^(?=.*\d)[\da-f]{4,}$/.test(mot) &&
+        (mot.match(/\p{L}/gu)?.length ?? 0) >= 2 &&
+        !MOTS_SANS_REUNION.has(mot.replace(/\d+/g, "")),
+    );
+}
+
+/** Le jour écrit dans un nom de fichier (`2026-12-10`, `GMT20261210-…`, `10-12-2026`), ou null. */
+function jourDuNom(nom: string): Date | null {
+  const iso =
+    /(?<!\d)(20\d\d)([-_. ]?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!\d)/.exec(
+      nom,
+    );
+  const francais =
+    /(?<!\d)(0[1-9]|[12]\d|3[01])([-_. ])(0[1-9]|1[0-2])\2(20\d\d)(?!\d)/.exec(
+      nom,
+    );
+  const [annee, mois, jour] = iso
+    ? [iso[1], iso[3], iso[4]]
+    : francais
+      ? [francais[4], francais[3], francais[1]]
+      : [];
+  if (!annee || !mois || !jour) return null;
+  // À midi : le même jour à Paris. Un 31 février, lui, change de mois.
+  const date = new Date(`${annee}-${mois}-${jour}T12:00:00Z`);
+  return date.getUTCDate() === Number(jour) ? date : null;
+}
+
+/** Un jour en toutes lettres : les titres sont en français, et le jour est celui de Paris, pas d'UTC. */
+const JOUR = new Intl.DateTimeFormat("fr-FR", {
+  dateStyle: "long",
+  timeZone: "Europe/Paris",
+});
+const enLettres = (date: Date) => JOUR.format(date).replace(/^1 /, "1er ");
+const HEURE = new Intl.DateTimeFormat("fr-FR", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Europe/Paris",
+});
+/** « 14 h 10 », à Paris : deux comptes rendus demandés le même jour gardent deux titres. */
+const heureEnLettres = (date: Date) =>
+  HEURE.format(date)
+    .replace(/^0(?=\d)/, "")
+    .replace(":", " h ");
+
+/**
+ * Escouade (#2215) : le titre d'un sujet ouvert par « Préparer le compte rendu ». La demande de ce
+ * bouton est toujours la même : le modèle, qui ne lit qu'elle, nommait toutes les réunions pareil. Le
+ * nom du fichier joint les distingue, et la personne le cherche. S'il ne dit rien, le premier titre du
+ * compte rendu ; puis le jour écrit dans le nom du fichier ; à défaut, le jour et l'heure de la demande, dits
+ * comme tels, car la réunion a pu avoir lieu avant. Lus ici seulement : rien de plus ne part chez le
+ * fournisseur, et aucun appel n'est fait.
+ */
+function titreDuCompteRendu(
+  demande: unknown,
+  reponse: string,
+  ouvertLe: Date,
+): string | null {
+  if (!isMinutesMessage(demande, nomMentionne(demande))) return null;
+  const nom = nomDuFichier((demande as unknown[])[1])
+    // Une extension commence par une lettre : « .12.2026 » est la fin d'une date.
+    .replace(/(?:\.[a-z][a-z0-9]{1,4})+$/i, "")
+    .replace(/[_\s]+/g, " ")
+    .trim();
+  if (nommeUneReunion(nom))
+    return oneLine(`Compte rendu : ${nom}`, MAX_TITLE_GRAPHEMES);
+  const titre = plainLine(
+    /^#{1,3}[ \t]+(.+)$/m.exec(reponse)?.[1] ?? "",
+    MAX_TITLE_GRAPHEMES,
+  );
+  // Une rubrique (« Décisions du comité ») n'est pas un titre : il doit dire qu'il est un compte rendu.
+  if (
+    /\b(?:comptes?[ -]rendus?|minutes)\b/i.test(titre) &&
+    nommeUneReunion(titre)
+  )
+    return titre;
+  const jour = jourDuNom(nom);
+  return jour
+    ? `Compte rendu du ${enLettres(jour)}`
+    : `Compte rendu demandé le ${enLettres(ouvertLe)}, ${heureEnLettres(ouvertLe)}`;
+}
+
+/** #1554 : le nom du collègue IA, quand sa mention précède la demande du bouton (`@Nom Prépare…`). */
+function nomMentionne(demande: unknown): string | undefined {
+  const texte = Array.isArray(demande) ? textOf(demande.slice(0, 1)) : "";
+  if (!texte.startsWith("@")) return;
+  for (
+    let fin = texte.indexOf(" ");
+    fin > 0 && fin <= 120;
+    fin = texte.indexOf(" ", fin + 1)
+  )
+    if (isMinutesRequest(texte.slice(fin + 1))) return texte.slice(1, fin);
+}
+
+function nomDuFichier(piece: unknown): string {
+  const metadata = (piece as { metadata?: { filename?: unknown } } | null)
+    ?.metadata;
+  return typeof metadata?.filename === "string" ? metadata.filename : "";
 }
 
 /* `content` is a string or an array of parts; anything else is no text, not `[object Object]`. */
