@@ -21,7 +21,7 @@
 import { mediaTypeOf, SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
 import { TIMING_LINE } from "./attachment-mime";
 import {
-  NOTE_JOUR_AU_DEBUT,
+  NOTE_JOUR_SANS_EN_TETE,
   NOTE_JOUR_INCONNU,
   noteDuJour,
 } from "./jour-de-la-reunion";
@@ -85,10 +85,10 @@ export function noteDesReperesLus(
         : undefined;
   if (note === undefined) return undefined;
   // Escouade (#1973) : avec le jour de la réunion, comme la même transcription jointe. La suite d'un
-  // WebVTT n'a plus l'en-tête qui a pu le donner : elle renvoie au début.
+  // WebVTT n'a plus l'en-tête qui a pu le donner : elle le dit.
   const jour = noteDuJour(name, texte);
   const suite = note === NOTE_REPERES_FICHIER_VTT && !/^\s*WEBVTT/.test(texte);
   return texte.split(/\r\n?|\n/).some((ligne) => TIMING_LINE.test(ligne.trim()))
-    ? `${note}\n${suite && jour === NOTE_JOUR_INCONNU ? NOTE_JOUR_AU_DEBUT : jour}`
+    ? `${note}\n${suite && jour === NOTE_JOUR_INCONNU ? NOTE_JOUR_SANS_EN_TETE : jour}`
     : undefined;
 }

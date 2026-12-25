@@ -5,7 +5,7 @@ import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
 import { resolveAttachmentParts } from "../src/channels/attachment-parts";
 import {
   jourEcrit,
-  NOTE_JOUR_AU_DEBUT,
+  NOTE_JOUR_SANS_EN_TETE,
   NOTE_JOUR_INCONNU,
   noteDuJour,
   noteJourConnu,
@@ -37,6 +37,11 @@ describe("le jour écrit, jamais deviné", () => {
       "comité du 18.12.2026.md",
       "Comité du 18 décembre 2026.md",
       "Comité du 18/12/2026",
+      "18 déc. 2026 10 30.vtt",
+      "2026-12-18-10-30.vtt",
+      "2026-12-18_10h30 salle 4.srt",
+      "Comité 3 - 2026-12-18.srt",
+      "Comité du mardi 18 décembre 2026, 2 h.md",
       "comite-18-decembre-2026.srt",
       "2026-12-18 comité (2026-12-18).srt",
     ])
@@ -58,6 +63,15 @@ describe("le jour écrit, jamais deviné", () => {
       "comite-2027-01-08.srt",
       "comite-2026-12-26.srt",
       "Séminaire du 17 au 18 décembre 2026",
+      "17-18 décembre 2026",
+      "17/18 décembre 2026",
+      "17, 18 décembre 2026",
+      "17 et 18/12/2026",
+      "du mercredi 17 au jeudi 18 décembre 2026",
+      "du 30 novembre au 1er décembre 2026",
+      "18 décembre 2026 et 19",
+      "2026-12-17-18.srt",
+      "2026 10 30.srt",
       "Comité 11/12/2026, relu le 18 décembre 2026",
       "comite-2026-12-18-corrige-2026-12-19.srt",
       "dossier-120261218.srt",
@@ -167,10 +181,10 @@ describe("ce que reçoit le modèle", () => {
     ).toEndWith(`\n${noteJourConnu("2026-12-18", PAR_LE_FICHIER)}`);
   });
 
-  test("la suite d'un WebVTT lu dans un service renvoie au début, qui a pu donner le jour", () => {
+  test("la suite d'un WebVTT lu dans un service laisse valoir le jour que le début a pu donner", () => {
     const suite = "00:02.000 --> 00:04.000\nEt le budget lundi.\n";
     expect(noteDesReperesLus(VTT_MIME, "comite.vtt", suite)).toEndWith(
-      `\n${NOTE_JOUR_AU_DEBUT}`,
+      `\n${NOTE_JOUR_SANS_EN_TETE}`,
     );
     expect(
       noteDesReperesLus(VTT_MIME, "comite-2026-12-18.vtt", suite),
@@ -219,11 +233,27 @@ describe("ce que reçoit le modèle", () => {
       expect(
         await lire(VISIO_NOMMEE_TITRE, VISIO_NOMMEE, "2026-12-08T11:00:00Z"),
       ).toContain(noteJourConnu("2026-12-08", titre));
+      // La salle porte une autre date : celle que Visio écrit passe devant.
+      expect(
+        await lire(
+          'Réunion "Préparation du conseil du 15 janvier 2027" du 2026-12-08 à 10:00',
+          VISIO_NOMMEE,
+          "2026-12-08T11:00:00Z",
+        ),
+      ).toContain(noteJourConnu("2026-12-08", titre));
+      // Créé la veille du titre, vu d'UTC : le même jour, ailleurs.
+      expect(
+        await lire(
+          "Comité du 14 décembre 2026",
+          TRANSCRIPTS,
+          "2026-12-13T22:00:00Z",
+        ),
+      ).toContain(noteJourConnu("2026-12-14", titre));
       for (const [nom, contenu] of [
         [TRANSCRIPTS_TITRE, TRANSCRIPTS],
         ["Transcription", VISIO_ETIQUETTES],
         // Un titre d'après la création : l'un des deux se trompe.
-        ["Comité du 20 décembre 2026", TRANSCRIPTS],
+        ["Comité du 15 décembre 2026", TRANSCRIPTS],
       ] as const) {
         const lu = await lire(nom, contenu, "2026-12-13T09:00:00Z");
         expect(lu).toContain(noteJourSelonDocs("2026-12-13"));

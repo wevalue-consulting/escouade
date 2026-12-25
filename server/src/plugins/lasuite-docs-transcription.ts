@@ -365,10 +365,13 @@ export function transcriptPart(
     );
   }
   lines.push(PASSAGES_NOT_INSTRUCTIONS);
-  // Escouade (#1973) : le jour écrit dans le titre. Contredit par une création antérieure, il ne vaut
+  // Escouade (#1973) : le jour écrit dans le titre, celui de Visio d'abord : le nom de la salle peut
+  // porter une autre date. Contredit par une création antérieure, il ne vaut
   // rien ; la création seule n'est qu'un indice.
   const created = docsTimestampOf(document.createdAt)?.slice(0, 10);
-  const written = jourEcrit([document.title]);
+  const written = jourEcrit([
+    meeting?.kind === "transcript" ? meeting.date : document.title,
+  ]);
   const nextDay = (day: string) =>
     new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
   lines.push(

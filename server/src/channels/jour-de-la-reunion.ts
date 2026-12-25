@@ -21,28 +21,46 @@
  */
 import { weekGuidance } from "@openbot/shared/bot-prompt";
 
+/** Les mois, sans accent, entiers ou abrégés (« déc. »), dans l'ordre. */
 const MOIS = [
-  "janvier",
-  "fevrier",
+  "janv(?:ier)?",
+  "fevr?(?:ier)?",
   "mars",
-  "avril",
+  "avr(?:il)?",
   "mai",
   "juin",
-  "juillet",
+  "juil(?:let)?",
   "aout",
-  "septembre",
-  "octobre",
-  "novembre",
-  "decembre",
+  "sept(?:embre)?",
+  "oct(?:obre)?",
+  "nov(?:embre)?",
+  "dec(?:embre)?",
 ];
+const UN_MOIS = `(?:${MOIS.join("|")})`;
+const JOUR = "\\d{1,2}(?:er)?";
 
 /** `2026-12-18`, `2026_12_18`, `20261218` ; `18/12/2026`, l'ordre français ; `18 décembre 2026`. */
-const ANNEE_DEVANT = /(?<!\d)(20\d{2})([-_. ]?)(\d{2})\2(\d{2})(?!\d)/g;
+const ANNEE_DEVANT = /(?<!\d)(20\d{2})([-_.]?)(\d{2})\2(\d{2})(?!\d)/g;
 const JOUR_DEVANT = /(?<!\d)(\d{1,2})([-_. /])(\d{1,2})\2(20\d{2})(?!\d)/g;
 const EN_LETTRES = new RegExp(
-  `(?<!\\d)(?:(\\d{1,2})(?:er)?[-_ ](?:au|et)[-_ ])?(\\d{1,2})(?:er)?[-_ ](${MOIS.join("|")})[-_ ](20\\d{2})(?!\\d)`,
+  `(?<!\\d)(\\d{1,2})(?:er)?[-_ ](${UN_MOIS})\\.?[-_ ](20\\d{2})(?!\\d)`,
   "g",
 );
+
+/**
+ * Un second jour à côté de la date : une réunion sur plusieurs jours, ou deux dates dont une seule est
+ * complète. Lequel est celui de la réunion ne se devine pas. Devant (« 17-18 décembre 2026 », « du
+ * mercredi 17 au jeudi 18 ») ; derrière (« 2026-12-17-18 », mais pas l'heure de « 2026-12-18-10-30 »
+ * ni de « 20261218-103000 ») ; ou ailleurs avec son mois (« du 30 novembre au 1er décembre 2026 »).
+ */
+const JOUR_DE_LA_SEMAINE = "(?:lun|mar|mercre|jeu|vendre|same)di|dimanche";
+const DEUX_JOURS = [
+  new RegExp(
+    `(?<!\\d)${JOUR}(?:[-_ ,/&.]|\\b(?:au|et|a|ou|puis|${JOUR_DE_LA_SEMAINE})\\b)+#(?!iso)`,
+  ),
+  /#(?:iso)?(?:[-_](?=\d{1,2}(?!\d|[-_.:h]\d))|[ ,]*\b(?:au|et|ou|puis)\b)/,
+  new RegExp(`(?<!\\d)${JOUR}[-_ ]*${UN_MOIS}(?![a-z])`),
+];
 const MAX_LU = 500;
 /** Le fuseau de la personne n'est pas connu ici : à UTC+14, le jour a commencé 14 h plus tôt. */
 const AVANCE_MAX_MS = 14 * 3_600_000;
@@ -53,27 +71,39 @@ export function jourEcrit(
   maintenant = new Date(),
 ): string | undefined {
   const vus = new Set<string>();
-  const ajouter = (annee?: string, mois?: string, jour?: string) => {
-    const iso = `${annee}-${mois?.padStart(2, "0")}-${jour?.padStart(2, "0")}`;
+  const lire = (annee: string, mois: string, jour: string) => {
+    const iso = `${annee}-${mois.padStart(2, "0")}-${jour.padStart(2, "0")}`;
     const date = new Date(`${iso}T00:00:00Z`);
     // Un 31 février n'est pas une date.
-    if (!Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso))
-      vus.add(iso);
+    const existe =
+      !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso);
+    if (existe) vus.add(iso);
+    return existe;
   };
   for (const brut of textes) {
-    const texte = (brut ?? "")
+    // Chaque date lue laisse un `#`, pour regarder ce qui l'entoure.
+    const reste = (brut ?? "")
       .slice(0, MAX_LU)
       .normalize("NFD")
       .replace(/\p{M}/gu, "")
-      .toLowerCase();
-    for (const [, a, , m, j] of texte.matchAll(ANNEE_DEVANT)) ajouter(a, m, j);
-    for (const [, j, , m, a] of texte.matchAll(JOUR_DEVANT)) ajouter(a, m, j);
-    for (const [, debut, j, m, a] of texte.matchAll(EN_LETTRES)) {
-      const mois = String(MOIS.indexOf(m ?? "") + 1);
-      ajouter(a, mois, j);
-      // « Du 17 au 18 décembre » : deux jours, donc aucun.
-      if (debut) ajouter(a, mois, debut);
-    }
+      .toLowerCase()
+      .replace(/#/g, " ")
+      .replace(EN_LETTRES, (tout, j: string, m: string, a: string) =>
+        lire(
+          a,
+          String(MOIS.findIndex((un) => new RegExp(`^${un}$`).test(m)) + 1),
+          j,
+        )
+          ? "#"
+          : tout,
+      )
+      .replace(ANNEE_DEVANT, (tout, a: string, _s, m: string, j: string) =>
+        lire(a, m, j) ? "#iso" : tout,
+      )
+      .replace(JOUR_DEVANT, (tout, j: string, _s, m: string, a: string) =>
+        lire(a, m, j) ? "#" : tout,
+      );
+    if (DEUX_JOURS.some((forme) => forme.test(reste))) return undefined;
   }
   const [jour, autre] = vus;
   if (!jour || autre) return undefined;
@@ -91,11 +121,10 @@ export const NOTE_JOUR_INCONNU = `[meeting day: not known. ${DITS[0]?.toUpperCas
 
 /** La même, avec la création du document dans Docs : une question à poser, pas une réponse. */
 export const noteJourSelonDocs = (creation: string): string =>
-  `${NOTE_JOUR_INCONNU}\n[document created in Docs on ${creation}. That is not the day of the meeting, which may have taken place days before: use it only to ask, for example whether the meeting took place that day.]`;
+  `${NOTE_JOUR_INCONNU}\n[document created in Docs on ${creation}. It may not be the day of the meeting, which may have taken place days before: use it only to ask, for example whether the meeting took place that day.]`;
 
-/** Une partie lue sans le début du fichier : son en-tête a pu donner le jour. */
-export const NOTE_JOUR_AU_DEBUT =
-  "[meeting day: given, or said to be missing, with the first part of this file.]";
+/** Un WebVTT lu sans son en-tête, le plus souvent la suite d'un long fichier : l'en-tête a pu donner le jour. */
+export const NOTE_JOUR_SANS_EN_TETE = `${NOTE_JOUR_INCONNU}\n[If an earlier part of this same file gave the meeting day, that day stands.]`;
 
 /** La note quand le jour est connu. `source` est une phrase fixe, de nous. */
 export const noteJourConnu = (jour: string, source: string): string =>

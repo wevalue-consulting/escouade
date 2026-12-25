@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { noteJourConnu } from "../src/channels/jour-de-la-reunion";
 import {
   NOTE_REPERES_FICHIER_SRT,
   NOTE_REPERES_FICHIER_VTT,
@@ -69,6 +70,7 @@ const microsoft = startFakeMicrosoft({
       files: [
         fichier("01SRT", "comite.srt", SRT, "application/x-subrip"),
         fichier("01VTT", "littoral.vtt", VTT, "text/vtt"),
+        fichier("01DATE", "comite-2026-12-01.vtt", VTT, "text/vtt"),
         fichier("01SRTTEXTE", "comite.srt", SRT, "text/plain"),
         fichier("01TXT", "comite.txt", SRT, "text/plain"),
         fichier("01SRTIMAGE", "x.srt", PNG, "application/x-subrip"),
@@ -144,6 +146,12 @@ describe("Microsoft 365 · une transcription SRT ou WebVTT lue par read_file (#1
     expect(sansLeJour(srt.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 
+  test("le jour écrit dans le nom du fichier est dit (#1973)", async () => {
+    expect((await lireGraph("01DATE")).note).toEndWith(
+      noteJourConnu("2026-12-01", "the name or the title of the file"),
+    );
+  });
+
   test("un .txt aux lignes de repères reste un texte, sans note", async () => {
     const txt = await lireGraph("01TXT");
     expect(txt.isError).toBe(false);
@@ -174,6 +182,13 @@ describe("Google Drive · une transcription SRT ou WebVTT lue par read_file_cont
     const lu = await lireGoogle("littoral.vtt", "text/vtt", VTT);
     expect(lu.isError).toBe(false);
     expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_VTT);
+  });
+
+  test("le jour écrit dans le nom du fichier est dit (#1973)", async () => {
+    const lu = await lireGoogle("comite-2026-12-01.vtt", "text/vtt", VTT);
+    expect(lu.note).toEndWith(
+      noteJourConnu("2026-12-01", "the name or the title of the file"),
+    );
   });
 
   test("un .txt aux lignes de repères reste un texte, sans note", async () => {
