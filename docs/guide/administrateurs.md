@@ -3050,7 +3050,7 @@ pas :
   canal est configuré (Slack, Microsoft Teams, SMS, ou notifications sur téléphone autorisées par
   `OPENBOT_EXPO_PUSH`), ou pour montrer un appareil déjà inscrit, qu'on peut alors retirer, ou un envoi
   passé ;
-- **Administration → Autorisations → Local computer access** : elle ne revient que dans l'application
+- **Administration → Autorisations → Ordinateur de la personne** : elle ne revient que dans l'application
   de bureau.
 
 Côté serveur, les dossiers de l'ordinateur ne sont plus servis du tout (#181) : le courtier qui les
@@ -3085,14 +3085,14 @@ Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements
 | **Administration → Applications → Plus d'applications**, et les répertoires des courtiers (`/admin/plugins/composio`, `/admin/plugins/arcade`, et leurs équivalents sous `/connections/browse/` dans l'édition personnelle) | Un courtier configuré (`COMPOSIO_API_KEY` ou `ARCADE_API_KEY`). Sans lui, une adresse tapée ramène à la liste. |
 | **Fiche d'un collègue IA → Vous joindre**, et sa page | Slack et Teams (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`) ou les SMS (`TWILIO_*`). Les notifications sur téléphone ne comptent pas : la page ne les propose pas. Sans canal, une adresse tapée ramène à la fiche. |
 | **Paramètres → Notifications → Où vont les nouvelles** | Un canal : Slack et Teams, les SMS, ou les notifications sur téléphone (`EXPO_PROJECT_ID` et `OPENBOT_EXPO_PUSH`). Plus aucun lien ne renvoie à la documentation d'OpenTag. **Points de suivi** reste, et la description de la page ne promet plus de choisir où recevoir les nouvelles. |
-| **Administration → Autorisations → Add Bots to Slack and Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
+| **Administration → Autorisations → Collègues IA dans Slack et Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
 | **Administration → Fournisseurs**, sources « Abonnement ChatGPT » et « Abonnement Claude » | Rien. Le serveur ne les annonce plus (#181) : `CLAUDE_CODE_OAUTH_TOKEN` et `CHATGPT_AUTH_FILE` ne sont plus lues. Posées, elles ne font plus refuser le démarrage : le serveur les retire de l'environnement, démarre sur la clé de son fournisseur de modèles et les nomme dans un avertissement (`variables-bureau-mobile-ignorees`, #206) ; retirez-les de la configuration. |
 | **Paramètres → Apparence → Skin** (OpenDots, OpenDuet, OpenFuse) | Rien : les habillages sont masqués sans condition, puis retirés (#200). Un habillage gardé sur le compte se lit comme l'apparence standard, et une adresse `/s/…` propre à un habillage ramène à l'accueil. |
 | Écrans de l'édition personnelle (`/settings/credentials`, `/settings/computer`…) | `OPENBOT_EDITION=personal` seulement, comme avant. |
 
 Si le serveur ne répond pas, ces écrans restent affichés comme avant, avec le message d'erreur, sauf
-**Local computer access** et les habillages, qui ne dépendent pas de sa réponse. Tant qu'il n'a pas
-répondu, **Vous joindre**, **Où vont les nouvelles** et **Add Bots to Slack and Teams** attendent sa
+**Ordinateur de la personne** et les habillages, qui ne dépendent pas de sa réponse. Tant qu'il n'a pas
+répondu, **Vous joindre**, **Où vont les nouvelles** et **Collègues IA dans Slack et Teams** attendent sa
 réponse plutôt que d'apparaître puis de disparaître.
 
 Les pages d'apprentissage ne sont pas concernées.

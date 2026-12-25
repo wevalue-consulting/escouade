@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { CAPABILITY_ACTIVITY } from "../../server/src/admin/capability-changes";
 import {
   CAPABILITIES,
   CAPABILITY_LABELS,
@@ -10,6 +11,10 @@ import {
   type CapabilityPreview,
   capabilityChangesPreviewQueryOptions,
 } from "../src/lib/capability-changes/queries";
+import {
+  type EnterpriseOverview,
+  enterpriseOverviewQueryOptions,
+} from "../src/lib/enterprise/queries";
 import {
   AUTORISATIONS_FR,
   capabilityTitle,
@@ -60,10 +65,52 @@ test("une autorisation inconnue de l'interface garde le nom du serveur", () => {
   expect(capabilityTitle("constructor", "New one")).toBe("New one");
 });
 
-test("ce que compte l'aperçu d'un changement se dit en français", () => {
-  expect(capabilityUse("actions on their own computer")).toBe(
-    "actions sur l'ordinateur de la personne",
+test("ce que compte l'aperçu d'un changement se dit en français, pour chaque autorisation", () => {
+  for (const capability of CAPABILITIES) {
+    const compte = CAPABILITY_ACTIVITY[capability]?.counts;
+    if (compte === undefined) {
+      expect(AUTORISATIONS_FR[capability].utilisation).toBeNull();
+      continue;
+    }
+    const mots = capabilityUse(capability, compte);
+    expect(mots).not.toBe(compte);
+    expect(mots).not.toMatch(/\b(Bots?|cloud|their|own)\b/i);
+    setLocale("en");
+    expect(capabilityUse(capability, compte)).toBe(compte);
+    setLocale("fr");
+  }
+});
+
+test("la page lit les autorisations en français, et s'appelle comme le menu", async () => {
+  const fetchDAvant = global.fetch;
+  global.fetch = Object.assign(
+    async () =>
+      Response.json({
+        capabilities: CAPABILITIES.map((capability) => ({
+          ...envoyee(capability),
+          default: true,
+          organization: null,
+          roles: {},
+          groups: {},
+        })),
+      }),
+    { preconnect: fetchDAvant.preconnect },
   );
+  try {
+    const { queryFn } = enterpriseOverviewQueryOptions();
+    const lue = await (queryFn as () => Promise<EnterpriseOverview>)();
+    expect(lue.capabilities.map(({ title }) => title)).toEqual(
+      CAPABILITIES.map((capability) => AUTORISATIONS_FR[capability].title),
+    );
+  } finally {
+    global.fetch = fetchDAvant;
+  }
+  for (const page of ["permissions", "permissions_.describe", "index"])
+    expect(
+      await Bun.file(
+        new URL(`../src/routes/_authed/admin/${page}.tsx`, import.meta.url),
+      ).text(),
+    ).toContain('t("Autorisations", "Permissions")');
 });
 
 test("le registre nomme l'autorisation en français, les lignes d'avant aussi", () => {

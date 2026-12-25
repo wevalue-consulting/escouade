@@ -117,7 +117,10 @@ export function capabilityChangesPreviewQueryOptions(
               ? {
                   activity: {
                     ...capability.activity,
-                    what: capabilityUse(capability.activity.what),
+                    what: capabilityUse(
+                      capability.capability,
+                      capability.activity.what,
+                    ),
                   },
                 }
               : {}),

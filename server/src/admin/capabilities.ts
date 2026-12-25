@@ -79,7 +79,7 @@ export const CAPABILITY_LABELS: Record<
     description: "People may save logins and hand sign-ins to a Bot's browser.",
   },
   // Escouade (#225, spec 13 §5) : l'écran d'administration le dit en français par `t()`
-  // (`capabilityWords`, app/src/lib/enterprise/queries.ts) ; l'anglais reste pour les refus.
+  // (`capabilityWords`, app/src/lib/enterprise/capability-words.ts) ; l'anglais reste pour les refus.
   savedLoginGrants: {
     title: "Sign-ins without asking again",
     description:
