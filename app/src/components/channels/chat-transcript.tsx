@@ -5,6 +5,7 @@ import {
   useRenderActivityMessage,
   useRenderToolCall,
 } from "@copilotkit/react-core/v2";
+import { declinedByPerson } from "@openbot/shared/approval-outcomes";
 import {
   ODS_MIME,
   transcriptMimeType,
@@ -98,7 +99,10 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { attachmentUrl, mediaTypeOf } from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
-import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
+import {
+  sujetDeLaLecture,
+  sujetDeLEcriture,
+} from "@/lib/plugins/nom-du-fichier";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
@@ -2619,7 +2623,9 @@ export function ServerToolLine({
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share").
   // Escouade (#2131) : une lecture de Fichiers nomme aussi le sien, dit par la réponse.
+  // Escouade (#2208) : une écriture dans Docs ou Fichiers nomme son document, quelle qu'en soit l'issue.
   const detail =
+    sujetDeLEcriture(name, args, confirmation?.nom, named.detail) ??
     sujetDeLaLecture(name, args, result, named.detail) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args);
@@ -2689,7 +2695,7 @@ export function ServerToolLine({
   const depot = depotDansFil(name, answer) ?? creationDansFil(name, answer);
   if (depot)
     return (
-      <ToolLine label={depot.label} detail={named.detail}>
+      <ToolLine label={depot.label} detail={detail}>
         <p>{depot.detail}</p>
       </ToolLine>
     );
@@ -2792,6 +2798,7 @@ export function ServerToolLine({
       {...(refused ? { attempted: ownToolAttempt(name) ?? undefined } : {})}
       label={label}
       refused={refused}
+      declined={reason !== undefined && declinedByPerson(reason)}
       failed={failed}
       {...(unfinished ? { unfinished } : {})}
       running={running}

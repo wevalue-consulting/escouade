@@ -5839,8 +5839,8 @@ vérifie ce qu'a fait un collègue IA arrêté pendant une écriture.
 
 Un appel peut aussi être coupé sans que personne n'arrête rien : une autre étape demandée en même
 temps attend la personne, par exemple une carte de validation (#1995). Rien n'a été écrit, et
-l'action peut être redemandée. La conversation le dit sur l'étape, marquée **Bloqué**. Le registre
-dépend du moment où l'appel a été coupé : une lecture en cours y est inscrite en échec, avec « une
+l'action peut être redemandée. La conversation le dit sur l'étape, marquée **non exécuté** (#2208).
+Le registre dépend du moment où l'appel a été coupé : une lecture en cours y est inscrite en échec, avec « une
 autre étape du même tour attend la personne » ; une création ou un dépôt coupé avant sa carte y est
 inscrit comme refusé avant la carte, sans ce motif ; un appel encore dans la file n'y a aucune ligne.
 

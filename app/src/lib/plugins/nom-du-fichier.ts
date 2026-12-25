@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { SUITE_WRITES_FR } from "@openbot/shared/tool-name-fr";
 import { inFolder } from "@/lib/i18n/tool-words";
+import { ecritureSuite } from "@/lib/plugins/recu-suite";
 import { asText, withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
 
 /**
@@ -22,7 +24,7 @@ const REFUS = /^[^«\n]{1,80} n'a pas lu « ([^\n]+) »(?: pour l'instant)? : /;
 /** Un nom plus long est coupé : la ligne reste une ligne. */
 const NOM_MAX = 120;
 
-function identifiantDemande(args: unknown): unknown {
+function argument(args: unknown, cle: string): unknown {
   let valeur = args;
   if (typeof valeur === "string")
     try {
@@ -31,9 +33,16 @@ function identifiantDemande(args: unknown): unknown {
       return undefined;
     }
   return valeur && typeof valeur === "object"
-    ? (valeur as { fileId?: unknown }).fileId
+    ? (valeur as Record<string, unknown>)[cle]
     : undefined;
 }
+
+const couper = (nom: string) => {
+  const lettres = [...nom];
+  return lettres.length > NOM_MAX
+    ? `${lettres.slice(0, NOM_MAX - 1).join("")}…`
+    : nom;
+};
 
 /**
  * Le nom du fichier d'une lecture de Fichiers, ou undefined si la réponse ne le porte pas : l'étape
@@ -52,17 +61,37 @@ export function nomDuFichierLu(
   );
   const [, titre, id] = EN_TETE.exec(texte) ?? [];
   const echappe =
-    titre !== undefined && id === identifiantDemande(args)
+    titre !== undefined && id === argument(args, "fileId")
       ? titre
       : erreur
         ? REFUS.exec(texte)?.[1]
         : undefined;
   const nom = echappe?.replace(/\\([!-/:-@[-`{-~])/g, "$1");
   if (!nom) return undefined;
-  const lettres = [...nom];
-  return lettres.length > NOM_MAX
-    ? `${lettres.slice(0, NOM_MAX - 1).join("")}…`
-    : nom;
+  return couper(nom);
+}
+
+/**
+ * Escouade (#2208) : le document qu'une écriture dans Docs ou Fichiers porte, déposé, refusé ou à
+ * vérifier : « note.md dans Fichiers ». Sans lui, vingt dépôts se lisaient vingt fois « Fichier
+ * déposé ». Le nom que le reçu confirme passe devant celui que le collègue IA a demandé. En texte, sur
+ * une ligne, sans caractère invisible.
+ */
+export function sujetDeLEcriture(
+  outil: string,
+  args: unknown,
+  retenu: string | undefined,
+  application: string | undefined,
+): string | undefined {
+  const cle = SUITE_WRITES_FR.get(ecritureSuite(outil) ?? "")?.nameKey;
+  if (!cle) return undefined;
+  const brut = retenu ?? argument(args, cle);
+  if (typeof brut !== "string") return undefined;
+  const nom = brut
+    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "")
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim();
+  return nom ? inFolder(couper(nom), application) : undefined;
 }
 
 /** Ce que l'étape dit à côté de son libellé : « budget.xlsx dans Fichiers », ou l'application seule. */

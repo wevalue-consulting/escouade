@@ -199,7 +199,7 @@ describe("une action faite, dont le fil n'a pas le résultat", () => {
 
 describe("sans le résultat, la décision suffit à dire vrai", () => {
   test.each([
-    ["refusée", { decision: "deny" }, "Bloqué", "Vous l'avez refusé"],
+    ["refusée", { decision: "deny" }, "Refusé", "Vous l'avez refusé"],
     ["faite par la personne", { decision: "handled" }, "", "Vous l'avez fait"],
   ])("%s", async (_cas, etat, statut, phrase) => {
     boite = [
@@ -257,7 +257,7 @@ describe("chaque issue a sa phrase", () => {
       "refusée par la personne",
       { decision: "deny" },
       DECLINED_BY_PERSON,
-      "Bloqué",
+      "Refusé",
       "Vous l'avez refusé",
     ],
     [

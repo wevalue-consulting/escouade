@@ -4002,8 +4002,12 @@ le même dossier. »
 
 Si vous refusez la copie dans Fichiers, le document déjà créé dans Docs reste en place.
 Lisez les deux lignes du fil séparément. **Document créé** confirme la création dans Docs.
-**Bloqué** sur la ligne de Fichiers concerne seulement la copie. Dépliez la ligne de Docs
+**Refusé** sur la ligne de Fichiers concerne seulement la copie. Dépliez la ligne de Docs
 pour retrouver le lien du compte rendu.
+
+**Chaque ligne nomme son document**, sans la déplier (#2208) : « Fichier déposé · note.md dans Fichiers ».
+Dans un lot, vous voyez ainsi lesquels sont déposés, refusés ou à vérifier. **Refusé** veut dire que vous
+avez refusé la carte ; **Bloqué**, qu'une règle ou un contrôle l'a arrêté.
 
 Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
 - **Document créé** et **Fichier déposé** donnent le lien vers le document ou la copie, quand
@@ -4026,7 +4030,7 @@ Dépliées, les lignes de Docs et de Fichiers se lisent en français (#1414) :
   (#1439) : prévenez la personne qui administre Docs. **Création à vérifier** dit que Docs a
   répondu sans l'identifiant du document, ou que sa réponse n'est pas arrivée (#1666) : il a
   peut-être été créé, vérifiez dans Docs avant de le redemander.
-- **Bloqué : Créer un document**, quand vous avez demandé le document et sa copie dans Fichiers
+- **Créer un document, non exécuté**, quand vous avez demandé le document et sa copie dans Fichiers
   dans un même message : la carte de Fichiers est arrivée la première, et la création s'est
   arrêtée avant d'avoir sa propre carte. Le détail dit qu'une autre étape attendait votre réponse, et
   que rien n'a été écrit. Répondez à la carte de Fichiers. Si le collègue IA ne refait pas la création

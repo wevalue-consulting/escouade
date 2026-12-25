@@ -23,6 +23,7 @@ export function ToolLine({
   detail,
   running,
   refused,
+  declined,
   failed,
   notYet,
   byYou,
@@ -50,6 +51,11 @@ export function ToolLine({
   running?: boolean;
   /** A policy or a boundary said no. Final: nothing the Bot does differently will help. */
   refused?: boolean;
+  /**
+   * Escouade (#2208) : avec `refused`, c'est la personne qui a refusé. Dit « Refusé », en gris : c'est
+   * son choix, pas un blocage.
+   */
+  declined?: boolean;
   /** It was permitted and did not work. A different request might. */
   failed?: boolean;
   /**
@@ -78,11 +84,12 @@ export function ToolLine({
    */
   bare?: boolean;
 }) {
-  const tone = refused
-    ? "text-destructive"
-    : failed
-      ? "text-warning"
-      : "text-muted-foreground";
+  const tone =
+    refused && !declined
+      ? "text-destructive"
+      : failed
+        ? "text-warning"
+        : "text-muted-foreground";
 
   const text = (
     <span
@@ -103,24 +110,29 @@ export function ToolLine({
           label.length <= SHORT_LABEL ? "shrink-0 whitespace-nowrap" : "min-w-0"
         }
       >
-        {refused
+        {refused && declined
           ? t(
-              `Bloqué : ${attempted ?? label}`,
-              `Blocked: ${attempted ?? label}`,
+              `Refusé : ${attempted ?? label}`,
+              `Declined: ${attempted ?? label}`,
             )
-          : failed
-            ? t(`${label}, sans succès`, `${label}, didn't work`)
-            : notYet
-              ? t(`${label}, pas encore fait`, `${label}, not done yet`)
-              : byYou
-                ? t(`${label}, fait par vous`, `${label}, done by you`)
-                : unfinished === "maybe-run"
-                  ? t(`${label}, peut-être fait`, `${label}, maybe done`)
-                  : unfinished === "not-run"
-                    ? t(`${label}, non exécuté`, `${label}, not run`)
-                    : unfinished === "allowed"
-                      ? t(`${label}, autorisé`, `${label}, allowed`)
-                      : label}
+          : refused
+            ? t(
+                `Bloqué : ${attempted ?? label}`,
+                `Blocked: ${attempted ?? label}`,
+              )
+            : failed
+              ? t(`${label}, sans succès`, `${label}, didn't work`)
+              : notYet
+                ? t(`${label}, pas encore fait`, `${label}, not done yet`)
+                : byYou
+                  ? t(`${label}, fait par vous`, `${label}, done by you`)
+                  : unfinished === "maybe-run"
+                    ? t(`${label}, peut-être fait`, `${label}, maybe done`)
+                    : unfinished === "not-run"
+                      ? t(`${label}, non exécuté`, `${label}, not run`)
+                      : unfinished === "allowed"
+                        ? t(`${label}, autorisé`, `${label}, allowed`)
+                        : label}
       </span>
       {detail ? (
         <span className="min-w-0 shrink-[100] truncate opacity-70">

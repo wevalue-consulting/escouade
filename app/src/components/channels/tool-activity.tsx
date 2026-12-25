@@ -1,5 +1,6 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { CopilotKitContext } from "@copilotkit/react-core/v2/context";
+import { declinedByPerson } from "@openbot/shared/approval-outcomes";
 import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
@@ -356,6 +357,8 @@ export type StepDetails = {
   pending: boolean;
   failed: boolean;
   refused: boolean;
+  /** Escouade (#2208) : refusée par la personne, et non par une règle. */
+  declined?: true;
   /**
    * Escouade (#454) : sans résultat, et sa réponse le dit : « non exécutée », ou « peut-être faite »
    * (un appel resté sans réponse, réparé au message suivant). `output` est alors la phrase de la
@@ -579,6 +582,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     pending: step.result === undefined,
     failed,
     refused,
+    ...(reason && declinedByPerson(reason) ? { declined: true as const } : {}),
     ...(unfinished ? { unfinished } : {}),
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
@@ -1070,6 +1074,12 @@ export function StepStatus({
           : t("Non terminé", "Not completed")}
       </span>
     );
+  if (step.declined)
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {t("Refusé", "Declined")}
+      </span>
+    );
   if (step.refused)
     return (
       <span className="shrink-0 text-destructive">
@@ -1426,7 +1436,10 @@ export function ToolActivity({
   const working = pendingSubtasks.filter(
     (step) => !estUneConsultation(step),
   ).length;
-  const issues = steps.filter((step) => step.failed || step.refused).length;
+  // Escouade (#2208) : le refus de la personne est son choix, pas un problème.
+  const issues = steps.filter(
+    (step) => step.failed || (step.refused && !step.declined),
+  ).length;
   /*
    * Escouade (#540) : la consultation se voit. La ligne porte la tête de chaque spécialiste consulté,
    * avec son état, à la place de l'icône des sous-tâches quand toutes en sont.
