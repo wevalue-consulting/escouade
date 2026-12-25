@@ -326,7 +326,7 @@ async function sendOffline(view: ReturnType<typeof open>, text: string) {
   const box = await view.findByRole("textbox", { name: "Message" });
   await user.type(box, text);
   await user.click(view.getByRole("button", { name: "Send message" }));
-  await view.findByText("Waiting for the network");
+  await view.findByText("Not sent yet");
 }
 
 /** The person's requests a run carried, by their words. */
@@ -439,7 +439,7 @@ test("back in A while still offline, the message waits there again, can be taken
 
   view.rerender(screen(A));
   // On screen again, still saying what it waits for, and still the person's to take back.
-  await view.findByText("Waiting for the network");
+  await view.findByText("Not sent yet");
   expect(view.getByText("Draft the committee note")).toBeTruthy();
   expect(
     view.getByRole("button", {
@@ -462,7 +462,7 @@ test("taken back in A before the network returns, it never goes", async () => {
   view.rerender(screen(B));
   await view.findByRole("textbox", { name: "Message" });
   view.rerender(screen(A));
-  await view.findByText("Waiting for the network");
+  await view.findByText("Not sent yet");
   // The conversation finishes opening first: the row is drawn again once its history is read.
   await settleReactWork();
   fireEvent.click(
@@ -471,7 +471,7 @@ test("taken back in A before the network returns, it never goes", async () => {
     }),
   );
   await settleReactWork();
-  expect(view.queryByText("Waiting for the network")).toBeNull();
+  expect(view.queryByText("Not sent yet")).toBeNull();
 
   act(() => network(true));
   await settleReactWork();
@@ -667,7 +667,7 @@ test("a file parked offline rides with its message once the network is back, and
     "Here are the notes",
   );
   await user.click(first.getByRole("button", { name: "Send message" }));
-  await first.findByText("Waiting for the network");
+  await first.findByText("Not sent yet");
 
   // The person goes elsewhere: the file is not given back with the view.
   first.unmount();
@@ -720,7 +720,7 @@ test("signing out from A during a turn, with a message written offline waiting: 
   await user.click(
     view.getByRole("button", { name: /^(Send message|Queue message)$/ }),
   );
-  await view.findByText("Waiting for the network");
+  await view.findByText("Not sent yet");
   act(() => network(true));
   await settleReactWork();
 

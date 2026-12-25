@@ -82,8 +82,10 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
             return route.fulfill({ json: { claimed } });
           }
           if (path.endsWith("/settle")) return route.fulfill({ status: 204 });
-          if (path === "/essai")
-            return route.fulfill({ status: writes.length === 1 ? 503 : 204 });
+          // #2116 : la remise à la file du serveur est refusée, la reprise revient à la personne.
+          if (path.endsWith("/queue"))
+            return route.fulfill({ status: 400, json: { error: "Refus" } });
+          if (path === "/essai") return route.fulfill({ status: 204 });
         }
         return route.fulfill({ json: {} });
       });
@@ -116,7 +118,7 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
         name: "Envoyer les messages de cet onglet",
       });
       await retry.waitFor();
-      await first.getByText("En attente dans cet onglet").waitFor();
+      await first.getByText("Pas encore envoyé").waitFor();
       expect(await confirm(first).isDisabled()).toBe(true);
       await box.focus();
       await first.keyboard.insertText("Brouillon");
@@ -129,7 +131,16 @@ test.skipIf(process.env.OPENBOT_APP_BROWSER !== "1")(
       expect(await box.textContent()).toBe("Brouillon");
       const queue = "/api/channels/sujet/queue";
       expect(writes).toEqual([
-        ["/essai", { text: "Local", files: ["note.txt"] }],
+        [
+          queue,
+          {
+            id: expect.any(String),
+            threadId: "fil",
+            text: "Local",
+            commandIds: [],
+            attachmentIds: ["stored-note"],
+          },
+        ],
         [`${queue}/claim`, { confirmation: "s" }],
         ["/essai", { text: "Serveur", messageId: "prise", files: [] }],
         [`${queue}/settle`, { messageId: "prise" }],

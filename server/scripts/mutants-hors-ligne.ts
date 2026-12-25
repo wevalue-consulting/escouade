@@ -47,8 +47,8 @@ const MUTANTS: Mutant[] = [
     name: "un message garé hors ligne n'est pas retenu comme tel",
     group: "démontage",
     file: VUE,
-    from: "        if (!isOnline()) waitsForNetwork.current = true;\n",
-    to: "",
+    from: "          waitsForNetwork.current = true;\n          // La personne a écrit",
+    to: "          // La personne a écrit",
     suites: [FILE],
   },
   {
@@ -115,8 +115,8 @@ const MUTANTS: Mutant[] = [
     name: "ce qui part de la boîte n'en est pas retiré avant l'envoi",
     group: "une fois",
     file: BOITE,
-    from: "    waiting.delete(channelId);\n    sending.add(channelId);\n",
-    to: "    sending.add(channelId);\n",
+    from: "  waiting.delete(channelId);\n  sending.add(channelId);\n",
+    to: "  sending.add(channelId);\n",
     suites: [FILE],
   },
   {
@@ -156,8 +156,8 @@ const MUTANTS: Mutant[] = [
     name: "un envoi de la boîte raté après la déconnexion y revient",
     group: "déconnexion",
     file: BOITE,
-    from: "        if (from !== session) return;\n        sending.delete(channelId);",
-    to: "        sending.delete(channelId);",
+    from: "      if (from !== session) return;\n      sending.delete(channelId);",
+    to: "      sending.delete(channelId);",
     suites: [FILE],
   },
   {

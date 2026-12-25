@@ -602,28 +602,52 @@ quand il vous sait hors ligne. [Vérifiez où en est l'envoi](#courriel-et-coupu
 avant de confirmer à nouveau.
 
 Dans un sujet ou dans la conversation d'une tâche confiée, un message écrit hors ligne n'est pas
-envoyé : il attend dans la conversation, pâli, marqué « En attente du réseau », et vous pouvez le
-retirer. Il part de lui-même au retour du réseau, même si vous avez ouvert une autre conversation
-entre-temps : il part dans la sienne (#555). Si vous y revenez avant le retour du réseau, il vous y
-attend, et vous pouvez encore le retirer. Un nouveau sujet, ou un nouveau groupe, n'est créé qu'au
-retour du réseau, et votre premier message part avec lui. Fermer ou recharger la page, ou se
-déconnecter, avant le retour du réseau perd le message.
+envoyé : il attend dans la conversation, pâli, marqué « Pas encore envoyé », et vous pouvez le
+retirer. Au retour du réseau, la page le remet au serveur, même si le collègue IA travaille encore, et
+même si vous avez ouvert une autre conversation entre-temps : il part dans la sienne (#555, #2116). Une
+fois que le serveur l'a, il est marqué « En attente » et suit les règles
+d'[un message écrit pendant que le collègue IA travaille](#écrire-pendant-quun-collègue-ia-travaille) :
+recharger la page ne le perd plus. Si vous revenez dans la conversation avant le retour du réseau, il
+vous y attend, et vous pouvez encore le retirer. Un nouveau sujet, ou un nouveau groupe, n'est créé
+qu'au retour du réseau, et votre premier message part avec lui.
 Plusieurs messages écrits hors ligne partent ensemble, en un seul message, dans l'ordre où
 vous les avez écrits.
 
-Si l'envoi échoue au retour du réseau, par exemple parce que le serveur ne répond pas, il n'est pas
-retenté tout seul. Le message vous attend dans sa conversation, même si vous l'avez quittée pendant
-l'envoi. Choisissez **Envoyer les messages de cet onglet** pour réessayer avec les pièces
-jointes, sans envoyer le brouillon en cours. Vous pouvez aussi retirer le message.
+Tant que le serveur n'a pas votre message (#2116) :
+
+- **Recharger ou fermer la page demande confirmation**, car cela le perdrait. Changer d'écran dans
+  l'application ne le perd pas, et rien n'est demandé. Exception : hors ligne, un écran que vous n'avez
+  pas encore ouvert ne peut pas s'afficher sans recharger la page, et la même question se pose. Restez
+  alors sur la page.
+- **Le bandeau reste**, même réseau revenu : « Vos messages ne sont pas encore envoyés. Ils partiront
+  dès que possible, si cette page reste ouverte. » La page redemande au serveur jusqu'à sa réponse. Si
+  c'est la réponse qui s'est perdue, le serveur reconnaît le message : il ne part qu'une fois.
+- **Un message de plus de 16 000 caractères**, ou une réponse à une question, ne va pas dans la file du
+  serveur. Il attend dans la page que la conversation soit libre, puis part de lui-même, après ce que
+  vous avez écrit avant lui, que la conversation soit ouverte ou non. Il part alors à part, et non avec
+  les autres.
+- **Retirer** un message que le serveur a peut-être déjà : la page lui demande de le retirer jusqu'à sa
+  réponse, même si vous changez d'écran, et ne l'envoie plus. Gardez la page ouverte jusque-là. S'il était
+  déjà parti au collègue IA, l'écran le dit, ou la conversation quand vous la rouvrez.
+
+**Limite connue** : un message pas encore envoyé n'existe que dans la page. Rien n'est copié sur
+l'appareil, que quelqu'un d'autre peut utiliser après vous. Un navigateur arrêté de force ou un
+ordinateur éteint avant le retour du réseau perd donc le message, sans question. Se déconnecter le perd
+aussi.
+
+Si le serveur refuse le message, la raison s'affiche et rien n'est retenté tout seul. Le message vous
+attend dans sa conversation, même si vous l'avez quittée pendant l'envoi. Choisissez **Envoyer les
+messages de cet onglet** pour réessayer avec les pièces jointes, sans envoyer le brouillon en cours.
+Vous pouvez aussi retirer le message.
 
 Un message écrit hors ligne avant une nouvelle question reste un message ordinaire.
 Vous pouvez préparer votre réponse dans **Message** et l'envoyer une fois le premier
 message parti. Si les deux attendent une reprise, confirmez chaque envoi séparément.
 
-Si des messages attendent aussi sur le serveur, cet onglet présente et envoie d'abord
-ses propres messages. Un autre onglet peut déjà traiter ceux du serveur. Si le serveur
-demande une confirmation, relisez les messages restants puis choisissez **Envoyer les
-messages en attente**. La reprise des messages de cet onglet ne vaut pas confirmation
+Si des messages attendent aussi sur le serveur, ceux de cet onglet les rejoignent, et tous partent
+ensemble. Un message que le serveur a refusé reste dans l'onglet et part d'abord. Un autre onglet
+peut déjà traiter ceux du serveur. Si le serveur demande une confirmation, relisez les messages
+restants puis choisissez **Envoyer les messages en attente**. La reprise des messages de cet onglet ne vaut pas confirmation
 pour ceux du serveur (#1127).
 
 Dans une conversation de groupe, votre message n'est pas envoyé non plus : il attend en bas de la

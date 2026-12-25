@@ -131,7 +131,7 @@ test("a message sent offline waits for the network instead of looking sent, and 
   await user.click(view.getByRole("button", { name: "Send message" }));
 
   // Not sent: held, still on screen, and saying what it waits for.
-  await view.findByText("Waiting for the network");
+  await view.findByText("Not sent yet");
   expect(view.getByText("Summarise my inbox")).toBeTruthy();
   expect(sent).toEqual([]);
   // Still taken back like any message that has not gone.
@@ -144,9 +144,7 @@ test("a message sent offline waits for the network instead of looking sent, and 
   act(() => network(true));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.text).toBe("Summarise my inbox");
-  await waitFor(() =>
-    expect(view.queryByText("Waiting for the network")).toBeNull(),
-  );
+  await waitFor(() => expect(view.queryByText("Not sent yet")).toBeNull());
   // Once: the queue is empty, and nothing sends it again.
   await settleReactWork();
   expect(sent).toHaveLength(1);
@@ -180,7 +178,7 @@ test("a message queued during a turn that ends offline waits for the network, th
   view.rerender(conversation(false));
   await settleReactWork();
   expect(sent).toHaveLength(0);
-  expect(view.getByText("Waiting for the network")).toBeTruthy();
+  expect(view.getByText("Not sent yet")).toBeTruthy();
 
   // Back online: it goes, once.
   act(() => network(true));
@@ -206,7 +204,7 @@ test("online, a message is sent at once, as before", async () => {
   await user.type(box, "Summarise my inbox");
   await user.click(view.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(view.queryByText("Waiting for the network")).toBeNull();
+  expect(view.queryByText("Not sent yet")).toBeNull();
 });
 
 test("a turn cut off by the network says so in words, offline and online (#1625)", () => {

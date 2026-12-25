@@ -42,6 +42,7 @@ import {
   channelThreads,
   localThreads,
   queuedMessages,
+  workItems,
 } from "../db/schema";
 import { CHANNEL_ACTIVITY_TOPIC, type ChannelActivityEvent } from "./events";
 
@@ -107,6 +108,17 @@ export const ABANDONED_TURN_MS = 2 * TURN_LIMITS.turnTimeoutMs;
  */
 export const MAX_SERVER_ATTEMPTS = 3;
 
+/**
+ * Escouade (#2116) : le genre des messages déjà reçus, dans `work_items`. Une page remet au retour du
+ * réseau ce qui a été écrit hors ligne, et recommence tant qu'elle n'a pas la réponse : la première
+ * remise a pu arriver, et sa réponse se perdre. La ligne de la file ne suffit pas à le dire, car elle
+ * s'efface dès que le message est parti. L'identifiant reste donc ici, sans aucun mot du message, le
+ * temps de {@link RECEIVED_KEPT_MS}. Une ligne déjà finie : aucun balayage ne la prend.
+ */
+export const QUEUE_RECEIVED_KIND = "queue.received";
+/** Au-delà, une page restée ouverte pourrait remettre deux fois le même message. */
+export const RECEIVED_KEPT_MS = 7 * 24 * 60 * 60_000;
+
 /** Les compétences d'un message : autant que le menu `/` peut en poser, avec de la marge. */
 const MAX_COMMANDS = 20;
 const MAX_COMMAND_LENGTH = 200;
@@ -125,6 +137,12 @@ export class QueueRefusedError extends Error {
   }
 }
 
+/**
+ * Escouade (#2116) : ce message est déjà arrivé, et sa ligne n'est plus là : il est parti, ou la
+ * personne l'a retiré. Pas un refus : la page qui le remet n'a plus rien à faire.
+ */
+export class AlreadyGoneError extends Error {}
+
 const notFound = () =>
   new QueueRefusedError(personError("conversation.not_found"), 404);
 
@@ -141,6 +159,8 @@ export type QueueInput = {
   text: string;
   commandIds: string[];
   attachmentIds: string[];
+  /** Escouade (#2116) : tiré par la page, le même à chaque remise. Absent, la base en donne un. */
+  id?: string;
 };
 
 type Row = typeof queuedMessages.$inferSelect;
@@ -171,6 +191,9 @@ export function parseQueueInput(
   const input = body as Record<string, unknown>;
   if (typeof input.threadId !== "string" || !input.threadId.trim())
     return invalid("A queued message names the thread it is for.");
+  const { id } = input;
+  if (id !== undefined && (typeof id !== "string" || !UUID_SHAPE.test(id)))
+    return invalid("A queued message's id must be a UUID.");
   const text = input.text ?? "";
   if (typeof text !== "string")
     return invalid("A queued message's text must be a string.");
@@ -221,6 +244,7 @@ export function parseQueueInput(
       text,
       commandIds: commandIds as string[],
       attachmentIds: attachmentIds as string[],
+      ...(id === undefined ? {} : { id: id.toLowerCase() }),
     },
   };
 }
@@ -845,6 +869,9 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
      * Met un message en attente dans le fil de cette personne, à la suite. Refusé quand le fil nommé
      * n'est pas le sien dans cette conversation, que la conversation est une conversation de groupe
      * (elle a sa propre file, `group.ts`), ou qu'une limite est atteinte.
+     *
+     * Escouade (#2116) : un identifiant déjà reçu pour ce fil n'ajoute rien. Rend sa ligne, dans
+     * l'état où elle est, ou lève {@link AlreadyGoneError} quand elle n'est plus là.
      */
     async add(
       actorId: string,
@@ -869,6 +896,33 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtext(${`queued_messages:${thread.threadId}`}))`,
         );
+        if (input.id !== undefined) {
+          // Avant les limites : une file pleine ne fait pas refuser ce qui y est déjà. Un refus plus
+          // bas défait cette ligne avec le reste.
+          const [first] = await tx
+            .insert(workItems)
+            .values({
+              kind: QUEUE_RECEIVED_KIND,
+              key: `${thread.threadId}:${input.id}`,
+              finishedAt: sql`now()`,
+            })
+            .onConflictDoNothing()
+            .returning({ key: workItems.key });
+          if (!first) {
+            const [known] = await tx
+              .select()
+              .from(queuedMessages)
+              .where(
+                and(
+                  eq(queuedMessages.id, input.id),
+                  eq(queuedMessages.threadId, thread.threadId),
+                ),
+              )
+              .limit(1);
+            if (!known) throw new AlreadyGoneError();
+            return known;
+          }
+        }
         const waiting = await tx
           .select({ attachmentIds: queuedMessages.attachmentIds })
           .from(queuedMessages)
@@ -921,6 +975,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         const [inserted] = await tx
           .insert(queuedMessages)
           .values({
+            ...(input.id === undefined ? {} : { id: input.id }),
             threadId: thread.threadId,
             channelId,
             userId: actorId,
@@ -930,8 +985,14 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
             // Après le verrou : l'ordre est celui dans lequel le serveur a accepté les messages.
             createdAt: sql`clock_timestamp()`,
           })
+          .onConflictDoNothing()
           .returning();
-        if (!inserted) throw new Error("The queued message was not written.");
+        // Un identifiant déjà pris dans un autre fil : une page ne tire jamais deux fois le même.
+        if (!inserted)
+          throw new QueueRefusedError(
+            invalidRequest("This message id is already taken."),
+            400,
+          );
         return inserted;
       });
       await announce(thread);
@@ -942,6 +1003,11 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
      * Retire un message tant qu'il attend. Sa ligne s'efface, et les pièces jointes qu'il portait
      * avec elle : rien d'autre ne les nomme. Un message déjà pris pour un tour (ou lu, #428) ne se
      * retire plus.
+     *
+     * Escouade (#2116) : LE RETRAIT SE REDEMANDE, ET TIENT CONTRE UNE REMISE EN RETARD. La page qui a
+     * remis un message sans avoir la réponse demande son retrait jusqu'à ce qu'on lui réponde. L'identifiant
+     * retiré est gardé, même jamais reçu : la remise qui arrive après n'ajoute rien, et le même retrait
+     * répond pareil. Reçu puis disparu sans avoir été retiré, le message est parti : c'est dit.
      */
     async remove(
       actorId: string,
@@ -952,7 +1018,16 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
       if (!thread) throw notFound();
       if (!UUID_SHAPE.test(id))
         throw new QueueRefusedError(personError("queue.not_found"), 404);
-      await database.transaction(async (tx) => {
+      const outcome = await database.transaction(async (tx) => {
+        // Le verrou de l'ajout : une remise du même message passe avant, ou après et le trouve retiré.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${`queued_messages:${thread.threadId}`}))`,
+        );
+        const received = {
+          kind: QUEUE_RECEIVED_KIND,
+          key: `${thread.threadId}:${id.toLowerCase()}`,
+        };
+        const withdrawn = { payload: { withdrawn: true } };
         const [deleted] = await tx
           .delete(queuedMessages)
           .where(
@@ -974,10 +1049,34 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
               ),
             )
             .limit(1);
-          throw still
-            ? new QueueRefusedError(personError("queue.already_sent"), 409)
-            : new QueueRefusedError(personError("queue.not_found"), 404);
+          if (still) return "sent";
+          const [first] = await tx
+            .insert(workItems)
+            .values({ ...received, ...withdrawn, finishedAt: sql`now()` })
+            .onConflictDoNothing()
+            .returning({ key: workItems.key });
+          if (first) return "unknown";
+          const [known] = await tx
+            .select({ payload: workItems.payload })
+            .from(workItems)
+            .where(
+              and(
+                eq(workItems.kind, received.kind),
+                eq(workItems.key, received.key),
+              ),
+            );
+          return (known?.payload as { withdrawn?: unknown } | undefined)
+            ?.withdrawn === true
+            ? "withdrawn"
+            : "sent";
         }
+        await tx
+          .insert(workItems)
+          .values({ ...received, ...withdrawn, finishedAt: sql`now()` })
+          .onConflictDoUpdate({
+            target: [workItems.kind, workItems.key],
+            set: withdrawn,
+          });
         if (deleted.attachmentIds.length > 0)
           await tx
             .delete(attachments)
@@ -988,7 +1087,12 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
                 isNull(attachments.attachedAt),
               ),
             );
+        return "withdrawn";
       });
+      if (outcome === "sent")
+        throw new QueueRefusedError(personError("queue.already_sent"), 409);
+      if (outcome === "unknown")
+        throw new QueueRefusedError(personError("queue.not_found"), 404);
       await announce(thread);
     },
 
@@ -1075,7 +1179,8 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
  * Les routes de la file, sous `/api/channels/:channelId/queue` :
  *
  * - `GET` : la file de la personne dans cette conversation, et si le serveur la sait au travail ;
- * - `POST` : met un message en attente (`threadId`, `text`, `commandIds`, `attachmentIds`) ;
+ * - `POST` : met un message en attente (`threadId`, `text`, `commandIds`, `attachmentIds`, et `id`
+ *   quand la page peut le remettre une seconde fois) ;
  * - `DELETE /:id` : **Retirer**, tant que le message attend ;
  * - `POST /claim` : l'onglet prend les messages en attente pour le tour suivant ;
  * - `POST /release` et `POST /settle` (`messageId`) : ce tour a échoué, ou réussi ;
@@ -1140,11 +1245,13 @@ export function createFileDAttenteRoutes(
     const parsed = parseQueueInput(await context.req.json().catch(() => null));
     if (!parsed.ok) throw parsed.error;
     const channelId = context.req.param("channelId");
-    const message = await file.add(
-      context.var.actor.id,
-      channelId,
-      parsed.value,
-    );
+    const message = await file
+      .add(context.var.actor.id, channelId, parsed.value)
+      .catch((error) => {
+        if (error instanceof AlreadyGoneError) return null;
+        throw error;
+      });
+    if (!message) return context.json({ message });
     await personWrote?.(context.var.actor, channelId).catch((error) =>
       console.error(
         JSON.stringify({

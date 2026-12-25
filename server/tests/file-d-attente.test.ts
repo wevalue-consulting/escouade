@@ -16,6 +16,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AppVariables } from "../src/auth/guards";
 import {
+  AlreadyGoneError,
   ABANDONED_TURN_MS,
   createFileDAttenteRoutes,
   type FileDAttente,
@@ -52,6 +53,16 @@ describe("parseQueueInput", () => {
         attachmentIds: [ATTACHMENT(1)],
       },
     });
+  });
+
+  test("l'identifiant de la page, sous une seule forme ; rien d'autre qu'un UUID (#2116)", () => {
+    const id = "ABCDEF00-0000-4000-8000-000000000001";
+    const parsed = parseQueueInput({ threadId: "t", text: "Oui", id });
+    expect(parsed.ok && parsed.value.id).toBe(id.toLowerCase());
+    for (const wrong of ["q1", "", 3, null])
+      expect(
+        parseQueueInput({ threadId: "t", text: "Oui", id: wrong }).ok,
+      ).toBe(false);
   });
 
   test("accepte un message qui n'a qu'une pièce jointe", () => {
@@ -383,6 +394,27 @@ describe("les routes de la file", () => {
     );
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ message: { id: "q1" } });
+  });
+
+  test("un message déjà arrivé et parti n'est pas un refus : la page n'a plus rien à remettre (#2116)", async () => {
+    const wrote: string[] = [];
+    const { app } = fakeFile(
+      {
+        add: async () => {
+          throw new AlreadyGoneError();
+        },
+      },
+      async (_who, channelId) => {
+        wrote.push(channelId);
+      },
+    );
+    const response = await app.request(
+      "/api/channels/c1/queue",
+      post({ threadId: "thread-1", text: "Et aussi", id: ATTACHMENT(9) }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ message: null });
+    expect(wrote).toEqual([]);
   });
 
   test("un refus de la file part tel quel, avec son code", async () => {
