@@ -468,7 +468,8 @@ const MOTS_SANS_REUNION = new Set(
   docx m4a md mp3 mp4 srt txt vtt wav
   action actions brouillon compte comptes confirmer cr date decision decisions diffusion duree ecartees
   extrait heure integral jour ordre participants point points projet propositions provisoire rendu rendus
-  synthese validation`.split(/\s+/),
+  synthese validation
+  completer detaille detaillee diffuse non rec review synthetique`.split(/\s+/),
 );
 
 /** Ce texte a-t-il un mot qui nomme la réunion ? Ni un mot de la liste, ni une date, ni un identifiant. */
@@ -540,7 +541,8 @@ function titreDuCompteRendu(
 ): string | null {
   if (!isMinutesMessage(demande, nomMentionne(demande))) return null;
   const nom = nomDuFichier((demande as unknown[])[1])
-    .replace(/(?:\.[a-z0-9]{2,5})+$/i, "")
+    // Une extension commence par une lettre : « .12.2026 » est la fin d'une date.
+    .replace(/(?:\.[a-z][a-z0-9]{1,4})+$/i, "")
     .replace(/[_\s]+/g, " ")
     .trim();
   if (nommeUneReunion(nom))

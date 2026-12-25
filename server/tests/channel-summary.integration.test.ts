@@ -410,6 +410,18 @@ describe("#1269, titres et droits du propriétaire du fil", () => {
       "## Décisions du comité Littoral",
       "Compte rendu demandé le 1er janvier 2027, 0 h 30",
     ],
+    [
+      "Comité du 10.12.2026.vtt",
+      "Rien.",
+      "Compte rendu : Comité du 10.12.2026",
+    ],
+    ["Réunion 10.12.2026.srt", "Rien.", "Compte rendu du 10 décembre 2026"],
+    ["2026.12.10.srt", "Rien.", "Compte rendu du 10 décembre 2026"],
+    [
+      "rec_001.srt",
+      "# Brouillon de compte rendu (non diffusé)",
+      "Compte rendu demandé le 1er janvier 2027, 0 h 30",
+    ],
     ["—.vtt", "Rien.", "Compte rendu demandé le 1er janvier 2027, 0 h 30"],
   ] as const)
     test(`le sujet d'un compte rendu, ${filename} : ${attendu}`, async () => {
