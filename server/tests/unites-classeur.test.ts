@@ -40,7 +40,7 @@ describe("un format de nombre d'Excel", () => {
       ["0\\%", 15, "15 %"],
       ['"< "0" ans"', 5, "< 5 ans"],
       ['0" / 20"', 12, "12 / 20"],
-      ['0" 000 €"', 5, "5 (affiché « 5 000 € »)"],
+      ['0" 000 €"', 5, "5 (affiché « … 000 € »)"],
       ['# ?/8" po"', 0.5, "0.5 po"],
       ["#,##0.00\\ [$€-40C]", 3, "3 €"],
       [
@@ -67,6 +67,8 @@ describe("un format de nombre d'Excel", () => {
     ] as const)
       expect(shown(code, value)).toBe(String(value));
     expect(unitText("(")).toBe("");
+    // Une borne avant les remplacements : sans elle, ce texte occuperait la lecture des secondes.
+    expect(unitText(`k${"(".repeat(300_000)}k`)).toBe("k");
     expect(unitText("·")).toBe("");
     expect(unitText(" k€)")).toBe("k€");
     expect(unitText(" €\n(HT) ")).toBe("€ (HT)");
@@ -125,6 +127,7 @@ test("un en-tête d'Excel : ses trois parties, sans ses codes ; un numéro de pa
       '&L&"Arial,Bold"&14Budget && annexes&C&KFF0000Montants en k€&R&D',
     ),
   ).toEqual(["Budget & annexes", "Montants en k€", ""]);
+  expect(excelPageParts("Page &P+10 sur &N")).toEqual(["", "Page  sur ", ""]);
   expect(excelPageParts("Achats & ventes")).toEqual([
     "",
     "Achats & ventes",
@@ -230,7 +233,7 @@ describe("un classeur", () => {
         [
           '<table:table table:name="B" table:style-name="ta1"><table:table-column table:default-cell-style-name="agents"/><table:table-column table:number-columns-repeated="5"/>',
           `<table:table-row>${cell(12)}${cell(3, 'table:style-name="ke" table:number-columns-repeated="2"')}${cell(9, 'table:style-name="signe"')}${cell(-9, 'table:style-name="signe"')}${cell(8)}</table:table-row>`,
-          `<table:table-row table:default-cell-style-name="ke">${cell(4)}${cell(5e6, 'table:style-name="millions"')}${cell(6, 'table:style-name="euro" office:currency="EUR"', "currency")}${cell(7, 'table:style-name="keuro" office:currency="EUR"', "currency")}${cell(8, 'table:style-name="enfant"')}</table:table-row>`,
+          `<table:table-row table:default-cell-style-name="ke">${cell(4)}${cell(5e6, 'table:style-name="millions"')}${cell(6, 'table:style-name="euro" office:currency="EUR"', "currency")}${cell(7, 'table:style-name="keuro" office:currency="EUR"', "currency")}${cell(8, 'table:style-name="enfant"')}${cell(0.2, 'table:style-name="mixte"')}${cell(9, 'table:style-name="mixte"')}</table:table-row>`,
           "</table:table>",
         ].join(""),
         {
@@ -257,6 +260,12 @@ describe("un classeur", () => {
               `${N}<number:text> k</number:text><number:currency-symbol>€</number:currency-symbol>`,
               "currency",
             ),
+            number("N7P0", `${N}<number:text>%</number:text>`, "percentage"),
+            number(
+              "N7",
+              `${N}<number:text> k€</number:text><style:map style:condition="value()&lt;=1" style:apply-style-name="N7P0"/>`,
+            ),
+            cellStyle("mixte", "N7"),
             cellStyle("agents", "N1"),
             cellStyle("ke", "N2"),
             cellStyle("signe", "N3"),
@@ -278,7 +287,7 @@ describe("un classeur", () => {
       [
         "## Feuille 1 sur 1 : « B »",
         "En-tête de page de la feuille : Montants en milliers",
-        "B!A1 = 12 agents\nB!B1 = 3 k€\nB!C1 = 3 k€\nB!D1 = 9 crédit\nB!E1 = -9 débit\nB!F1 = 8\nB!A2 = 4 k€\nB!B2 = 5000000 (affiché en millions : « M€ »)\nB!C2 = 6 EUR\nB!D2 = 7 k€\nB!E2 = 8 k€",
+        "B!A1 = 12 agents\nB!B1 = 3 k€\nB!C1 = 3 k€\nB!D1 = 9 crédit\nB!E1 = -9 débit\nB!F1 = 8\nB!A2 = 4 k€\nB!B2 = 5000000 (affiché en millions : « M€ »)\nB!C2 = 6 EUR\nB!D2 = 7 k€\nB!E2 = 8 k€\nB!F2 = 0.2\nB!G2 = 9 k€",
       ].join("\n\n"),
     );
   });

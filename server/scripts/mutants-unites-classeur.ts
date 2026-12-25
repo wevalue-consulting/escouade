@@ -208,6 +208,13 @@ const MUTANTS: Mutant[] = [
     "return /^\\d/.test(after) || /\\d$/.test(before)",
     "return after === null",
   ),
+  mutant(
+    "OpenDocument",
+    "un « % » se dit sans la multiplication par cent",
+    LECTEUR,
+    'data.percent ? data.after.replace(/%/g, "") : data.after',
+    "data.after",
+  ),
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set() });

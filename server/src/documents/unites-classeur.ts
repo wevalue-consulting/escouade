@@ -30,7 +30,7 @@ type Section = { holds: ((value: number) => boolean) | null } & (
 export type NumberFormat = readonly Section[];
 
 const MAX_UNIT = 40;
-/** Un format plus long n'est pas lu : il est relu pour chaque style. */
+/** Un format plus long n'est pas lu : Excel s'arrête à 255 caractères. */
 const MAX_CODE = 1_000;
 
 /** Un mot, un chiffre, une monnaie, une unité ou une comparaison ; ni un tiret, ni une parenthèse seuls. */
@@ -211,7 +211,7 @@ export function withUnit(
   const said = [before, number, after].filter((text) => text !== "").join(" ");
   // Des chiffres écrits par le format (`0" 000 €"`) se liraient comme ceux du nombre.
   return /^\d/.test(after) || /\d$/.test(before)
-    ? `${number} (affiché « ${said} »)`
+    ? `${number} (affiché « ${[before, "…", after].filter((text) => text !== "").join(" ")} »)`
     : said;
 }
 
@@ -237,7 +237,7 @@ export function excelPageParts(code: string): string[] {
     code
       .slice(0, 5_000)
       .match(
-        /&&|&"[^"]*"|&K(?:[0-9A-F]{6}|\d\d[+-]\d{3})|&\d+|&[A-Z]|[^&]+|&/gi,
+        /&&|&"[^"]*"|&K(?:[0-9A-F]{6}|\d\d[+-]\d{3})|&[PN][+-]\d+|&\d+|&[A-Z]|[^&]+|&/gi,
       ) ?? [];
   for (const token of tokens) {
     if (token === "&&") parts[at] += "&";

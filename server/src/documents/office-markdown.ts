@@ -4271,6 +4271,8 @@ type OdsDataStyle = {
   after: string;
   divisor: number;
   number: boolean;
+  /** Un format en pour cent : son « % » est celui d'un nombre multiplié par cent. */
+  percent: boolean;
   /** Le format écrit autre chose que son symbole de monnaie. */
   words: boolean;
 };
@@ -4305,6 +4307,7 @@ function odsFormatsHandler(formats: OdsFormats): XmlHandler {
             after: "",
             divisor: 1,
             number: false,
+            percent: name === "number:percentage-style",
             words: false,
           };
           formats.data.set(id, data);
@@ -4420,7 +4423,10 @@ function odsUnits(
     data.number
       ? {
           before: unitText(data.before),
-          after: unitText(data.after),
+          // Sans la multiplication, « 0.2 % » se tromperait d'un facteur cent.
+          after: unitText(
+            data.percent ? data.after.replace(/%/g, "") : data.after,
+          ),
           currencyOnly: !data.words,
           divisor: data.divisor,
         }
