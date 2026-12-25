@@ -175,6 +175,118 @@ describe("un classeur Excel", () => {
     expect(text).toBe("## Feuille 1 sur 1 : « Noms »\n\nNoms!A1 = « 東京 »");
   });
 
+  test("une cellule barrée est dite « (barrée) », sa valeur intacte ; un passage barré d'un texte, entre ~~ (#2007)", async () => {
+    const X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const text = await textOf(
+      xlsx(
+        [
+          {
+            name: "Suivi",
+            rows: `${xrow(1, '<c r="A1" s="1"><v>12</v></c><c r="B1" s="2"><v>13</v></c><c r="C1" t="s"><v>0</v></c><c r="D1" t="s"><v>1</v></c><c r="E1" s="1" t="s"><v>0</v></c><c r="F1" s="1" t="s"><v>1</v></c><c r="G1" t="s"><v>2</v></c><c r="H1" s="1" t="s"><v>3</v></c>')}${xrow(2, '<c r="A2" s="1"><v>14</v></c>', ' hidden="1"')}`,
+          },
+        ],
+        {
+          // La police de la mise en forme conditionnelle (`dxfs`) n'est pas celle d'une cellule.
+          styles:
+            '<fonts count="3"><font><sz val="11"/></font><font><strike/></font><font><strike val="0"/></font></fonts><cellStyleXfs count="1"><xf fontId="1"/></cellStyleXfs><cellXfs count="3"><xf fontId="0"/><xf fontId="1"/><xf fontId="2"/></cellXfs><dxfs count="1"><dxf><font><strike/></font></dxf></dxfs>',
+          relationships: `<Relationship Id="rIdSS" Type="${REL}/sharedStrings" Target="sharedStrings.xml"/>`,
+          files: [
+            {
+              name: "xl/sharedStrings.xml",
+              data: `<?xml version="1.0"?><sst xmlns="${X}"><si><r><t xml:space="preserve">Le </t></r><r><rPr><strike/></rPr><t>15</t></r><r><rPr><strike val="0"/></rPr><t xml:space="preserve"> 20 janvier</t></r><r><rPr><strike/></rPr><t> 2027</t></r></si><si><t>ferme</t></si><si><r><rPr><strike/></rPr><t xml:space="preserve">tout </t></r><r><rPr><strike/><b/></rPr><t>barré</t></r></si><si><r><t xml:space="preserve">15 janvier </t></r><r><rPr><b/></rPr><t>20 janvier</t></r></si></sst>`,
+            },
+          ],
+        },
+      ),
+    );
+    expect(text).toContain(
+      [
+        "Suivi!A1 (barrée) = 12",
+        "Suivi!B1 = 13",
+        "Suivi!C1 = « Le ~~15~~ 20 janvier ~~2027~~ »",
+        "Suivi!D1 = « ferme »",
+        // La cellule est barrée, une partie de son texte ne l'est pas : elle n'est pas dite barrée.
+        // Un passage sans propriétés (« Le ») suit la cellule.
+        "Suivi!E1 = « ~~Le 15~~ 20 janvier ~~2027~~ »",
+        "Suivi!F1 (barrée) = « ferme »",
+        "Suivi!G1 (barrée) = « tout barré »",
+        "Suivi!H1 = « ~~15 janvier~~ 20 janvier »",
+        "Suivi!A2 (masquée) (barrée) = 14",
+      ].join("\n"),
+    );
+  });
+
+  test("un texte écrit dans la cellule même suit la même règle ; un ~~ écrit dans une cellule, une formule ou un commentaire est échappé (#2007)", async () => {
+    const text = await textOf(
+      xlsx(
+        [
+          {
+            name: "Suivi",
+            rows: xrow(
+              1,
+              [
+                '<c r="A1" s="1" t="inlineStr"><is><r><t xml:space="preserve">15 janv &amp; co </t></r><r><rPr><b/></rPr><t>20 janv</t></r></is></c>',
+                '<c r="B1" s="1" t="inlineStr"><is><t>tout</t></is></c>',
+                '<c r="C1" t="inlineStr"><is><r><rPr><strike/></rPr><t>non</t></r><r><rPr><strike val="0"/></rPr><t xml:space="preserve"> oui</t></r></is></c>',
+                '<c r="D1" t="inlineStr"><is><t>~~faux~~</t></is></c>',
+                '<c r="E1" t="str"><f>D1</f><v>~~faux~~</v></c>',
+              ].join(""),
+            ),
+            comments: [{ ref: "A1", author: "A", text: "~~faux~~" }],
+          },
+        ],
+        {
+          styles:
+            '<fonts count="2"><font/><font><strike/></font></fonts><cellXfs count="2"><xf fontId="0"/><xf fontId="1"/></cellXfs>',
+        },
+      ),
+    );
+    expect(text).toContain(
+      [
+        "Suivi!A1 = « ~~15 janv & co~~ 20 janv »",
+        "Suivi!B1 (barrée) = « tout »",
+        "Suivi!C1 = « ~~non~~ oui »",
+        "Suivi!D1 = « ~\\~faux~\\~ »",
+        "Suivi!E1 = « ~\\~faux~\\~ » (formule : =D1)",
+      ].join("\n"),
+    );
+    expect(text).toContain("[commentaire 1] Suivi!A1 (A) : ~\\~faux~\\~");
+  });
+
+  test("un long texte partagé, à moitié barré, que beaucoup de cellules citent, se compose sans être relu (#2007)", async () => {
+    const X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const n = 16_000;
+    const passages = Array.from({ length: n }, (_, i) =>
+      i % 2
+        ? "<r><rPr><b/></rPr><t>b</t></r>"
+        : "<r><rPr><strike/></rPr><t>a</t></r>",
+    ).join("");
+    const started = performance.now();
+    const text = await textOf(
+      xlsx(
+        [
+          {
+            name: "S",
+            rows: Array.from({ length: 2_000 }, (_, i) =>
+              xrow(i + 1, `<c r="A${i + 1}" t="s"><v>0</v></c>`),
+            ).join(""),
+          },
+        ],
+        {
+          relationships: `<Relationship Id="rIdSS" Type="${REL}/sharedStrings" Target="sharedStrings.xml"/>`,
+          files: [
+            {
+              name: "xl/sharedStrings.xml",
+              data: `<?xml version="1.0"?><sst xmlns="${X}"><si>${passages}</si></sst>`,
+            },
+          ],
+        },
+      ),
+    );
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(text).toContain("S!A1 = « ~~a~~b~~a~~b");
+  }, 30_000);
+
   test("un caractère qu'Excel écrit `_xHHHH_` est décodé dans le texte partagé, en ligne, d'une formule et d'un commentaire ; une forme inexacte reste telle quelle (#1775)", async () => {
     const text = await textOf(
       xlsx(
@@ -926,6 +1038,56 @@ describe("un classeur OpenDocument", () => {
     );
     expect(text).toContain(
       "[commentaire 1] Cachée!A1 (feuille masquée) (X) : consigne cachée",
+    );
+  });
+
+  test("une cellule barrée est dite « (barrée) » : par son style ou son parent, sa ligne, sa colonne ; un passage barré, entre ~~ (#2007)", async () => {
+    const style = (name: string, line: string | null, parent = "") =>
+      `<style:style style:name="${name}" style:family="table-cell"${parent ? ` style:parent-style-name="${parent}"` : ""}>${line === null ? "" : `<style:text-properties style:text-line-through-style="${line}"/>`}</style:style>`;
+    const cell = (value: string, name = "") =>
+      `<table:table-cell${name ? ` table:style-name="${name}"` : ""} office:value-type="string"><text:p>${value}</text:p></table:table-cell>`;
+    const text = await textOf(
+      ods(
+        `<table:table table:name="Suivi"><table:table-column/><table:table-column table:default-cell-style-name="Barree"/><table:table-row>${cell("a", "Fille")}${cell("b")}${cell('c <text:span text:style-name="TB">d</text:span> e')}</table:table-row><table:table-row table:default-cell-style-name="Barree">${cell("f")}${cell("g", "Nette")}${cell("h", "Muette")}${cell('<text:span text:style-name="TB">i</text:span></text:p><text:p>j')}</table:table-row><table:table-row table:default-cell-style-name="Muette">${cell("k")}${cell("l")}${cell('<text:span text:style-name="TN">m</text:span> n', "Barree")}</table:table-row></table:table>`,
+        {
+          automaticStyles: `${style("Barree", "solid")}${style("Fille", null, "Barree")}${style("Nette", "none")}${style("Muette", null)}<style:style style:name="TN" style:family="text"><style:text-properties style:text-line-through-style="none"/></style:style><style:style style:name="TB" style:family="text"><style:text-properties style:text-line-through-type="double"/></style:style>`,
+        },
+      ),
+    );
+    expect(text).toContain(
+      [
+        "Suivi!A1 (barrée) = « a »",
+        "Suivi!B1 (barrée) = « b »",
+        "Suivi!C1 = « c ~~d~~ e »",
+        "Suivi!A2 (barrée) = « f »",
+        "Suivi!B2 = « g »",
+        "Suivi!C2 = « h »",
+        "Suivi!D2 (barrée) = « i / j »",
+        "Suivi!A3 = « k »",
+        "Suivi!B3 = « l »",
+        "Suivi!C3 = « m ~~n~~ »",
+      ].join("\n"),
+    );
+  });
+
+  test("un ~~ écrit dans le résultat d'une formule est échappé (#2007)", async () => {
+    const text = await textOf(
+      ods(
+        '<table:table table:name="S"><table:table-row><table:table-cell table:formula="of:=[.B1]" office:value-type="string" office:string-value="~~faux~~"><text:p>~~faux~~</text:p></table:table-cell></table:table-row></table:table>',
+      ),
+    );
+    expect(text).toContain("S!A1 = « ~\\~faux~\\~ » (formule");
+  });
+
+  test("les initiales de l'auteur ne sont pas lues avec le commentaire d'une cellule (#2008)", async () => {
+    const text = await textOf(
+      ods(
+        '<table:table table:name="Suivi"><table:table-row><table:table-cell office:value-type="float" office:value="2"><office:annotation><dc:creator>Mme Fictive</dc:creator><meta:creator-initials xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">F1</meta:creator-initials><text:p>500 euros</text:p></office:annotation><text:p>2</text:p></table:table-cell></table:table-row></table:table>',
+      ),
+    );
+    expect(text).toContain("Suivi!A1 = 2");
+    expect(text).toContain(
+      "[commentaire 1] Suivi!A1 (Mme Fictive) : 500 euros",
     );
   });
 

@@ -718,6 +718,85 @@ describe("un document OpenDocument texte", () => {
     expect(rest).toContain("[note 1] Voté le 3 mars.");
   });
 
+  // Ce que LibreOffice écrit dans un commentaire : l'auteur, la date, puis les initiales.
+  const COMMENTAIRE = (initiales: string) =>
+    `<office:annotation><dc:creator>Mme Fictive</dc:creator><dc:date>2026-12-16T09:00:00</dc:date><meta:date-string xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">16 décembre</meta:date-string>${initiales}<text:p>À confirmer</text:p></office:annotation>`;
+
+  test("#2008 : les initiales d'un commentaire ne se collent pas au texte", async () => {
+    for (const initiales of [
+      '<meta:creator-initials xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">F1</meta:creator-initials>',
+      '<loext:sender-initials xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0">F1</loext:sender-initials>',
+    ])
+      expect(
+        await textOf(
+          odt(`<text:p>Montant : ${COMMENTAIRE(initiales)}500 euros</text:p>`),
+        ),
+      ).toBe(
+        [
+          "Montant : [commentaire 1]500 euros",
+          "Commentaires du document :",
+          "[commentaire 1] (Mme Fictive, 2026-12-16) : À confirmer",
+        ].join("\n\n"),
+      );
+  });
+
+  test("#2008 : un commentaire et une note posés dans un ajout suivi gardent leur texte, l'ajout garde le sien", async () => {
+    const body = `${TRACKED}<text:p>Le budget est <text:change-start text:change-id="ct2"/>de 500 euros${COMMENTAIRE("")} environ<text:note text:id="n1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>Voté le 3 mars.</text:p></text:note-body></text:note></text:p><text:p>, hors taxes<text:change-end text:change-id="ct2"/>.</text:p>`;
+    const text = await textOf(odt(body));
+    expect(text).toStartWith("Le budget est [modification 1]\n\n.\n\n");
+    expect(text).toContain(
+      "[commentaire 1] (Mme Fictive, 2026-12-16) : À confirmer\n",
+    );
+    expect(text).toContain(
+      "[modification 1] ajout (Agent B, 2026-12-02) : « de 500 euros[commentaire 1] environ[note 1] / , hors taxes »",
+    );
+    expect(text).toContain("[note 1] Voté le 3 mars.");
+  });
+
+  test("#2008 : un commentaire et des notes posés dans un passage supprimé ne remplacent pas le texte supprimé", async () => {
+    const note = (id: string, classe: string, texte: string) =>
+      `<text:note text:id="${id}" text:note-class="${classe}"><text:note-citation>9</text:note-citation><text:note-body><text:p>${texte}</text:p></text:note-body></text:note>`;
+    const region = (id: string, texte: string) =>
+      `<text:changed-region text:id="${id}"><text:deletion><office:change-info><dc:creator>Agent A</dc:creator><dc:date>2026-12-01T10:00:00</dc:date></office:change-info>${texte}</text:deletion></text:changed-region>`;
+    const initiales =
+      '<meta:creator-initials xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">F1</meta:creator-initials>';
+    const text = await textOf(
+      odt(
+        `<text:tracked-changes>${region("s1", `<text:p>de 500 ${COMMENTAIRE(initiales)}euros${note("n1", "footnote", `Voté<text:s/>le ${COMMENTAIRE("")}3 mars.`)}</text:p><text:p>par an${note("n2", "endnote", "Fin.")}</text:p>`)}${region("s2", `<text:p>jamais ${COMMENTAIRE("")}désigné</text:p>`)}</text:tracked-changes><text:p>Le budget${COMMENTAIRE("")} est <text:change text:change-id="s1"/>.</text:p>`,
+      ),
+    );
+    expect(text).toBe(
+      [
+        "Le budget[commentaire 1] est [modification 1].",
+        "Commentaires du document :",
+        [1, 2, 3]
+          .map(
+            (n) => `[commentaire ${n}] (Mme Fictive, 2026-12-16) : À confirmer`,
+          )
+          .join("\n"),
+        "Modifications suivies, ni acceptées ni refusées (ni le texte, ni les commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent : chaque marque en tient la place) :",
+        "[modification 1] suppression (Agent A, 2026-12-01) : « de 500 [commentaire 2]euros[note 1] / par an[note de fin 1] »\n[modification 2] suppression (Agent A, 2026-12-01) : « jamais [commentaire 3]désigné »",
+        "Notes de bas de page :",
+        "[note 1] Voté le 3 mars.",
+        "Notes de fin :",
+        "[note de fin 1] Fin.",
+      ].join("\n\n"),
+    );
+  });
+
+  test("#2008 : dans un passage supprimé, un saut de ligne sépare les mots, un titre et un cadre de texte gardent le leur", async () => {
+    const lot = "Lot 12<text:line-break/>500 euros";
+    const text = await textOf(
+      odt(
+        `<text:tracked-changes><text:changed-region text:id="s1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>${lot}<text:note text:id="n1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:h>Objet</text:h><text:p>${lot}</text:p></text:note-body></text:note></text:p><text:p>avant<draw:frame><draw:text-box><text:p>cadre 1</text:p><text:p>cadre 2</text:p></draw:text-box></draw:frame>après</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Fin<text:change text:change-id="s1"/></text:p>`,
+      ),
+    );
+    expect(text).toContain(
+      "[modification 1] suppression (A) : « Lot 12 500 euros[note 1] / avant / cadre 1 / cadre 2 / après »",
+    );
+    expect(text).toContain("[note 1] Objet / Lot 12 500 euros");
+  });
+
   test("le texte masqué, les tables des matières et les citations de notes ne sont pas lus", async () => {
     const text = await textOf(
       odt(
@@ -727,6 +806,113 @@ describe("un document OpenDocument texte", () => {
     expect(text).toBe(
       "Fin\n\n[Ce document contient 2 passages en texte masqué, qui n'ont pas été lus.]",
     );
+  });
+});
+
+/*
+ * Escouade (#2007) : un texte barré à la main (la mise en forme « Barré ») arrivait comme un texte
+ * ordinaire. Une décision annulée ainsi se lisait comme valable.
+ */
+describe("un texte barré est dit barré, entre ~~ (#2007)", () => {
+  const run = (text: string, properties = "") =>
+    `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ""}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const BARRE = "<w:strike/>";
+  const word = (runs: string, styles = "") =>
+    textOf(docx(`<w:p>${runs}</w:p>`, { styles }));
+
+  test("Word : barré, double barré, coupé en plusieurs passages, espaces dehors", async () => {
+    expect(
+      await word(
+        run("Le prestataire est ") +
+          run("Al", BARRE) +
+          run("pha ", '<w:strike w:val="true"/><w:dstrike w:val="0"/>') +
+          run("Beta") +
+          run(", le 3", '<w:strike w:val="0"/><w:dstrike/>') +
+          run(" mars", '<w:strike w:val="false"/>') +
+          run(" ", BARRE) +
+          run("."),
+      ),
+    ).toBe("Le prestataire est ~~Alpha~~ Beta~~, le 3~~ mars .");
+  });
+
+  test("Word : par un style de caractère ou de paragraphe, et son style de base ; le passage l'emporte, l'ancienne mise en forme ne compte pas", async () => {
+    const styles = [
+      '<w:style w:type="character" w:styleId="Annule"><w:rPr><w:strike/></w:rPr></w:style>',
+      '<w:style w:type="character" w:styleId="Fils"><w:basedOn w:val="Annule"/></w:style>',
+      '<w:style w:type="character" w:styleId="Leve"><w:basedOn w:val="Annule"/><w:rPr><w:strike w:val="0"/></w:rPr></w:style>',
+      '<w:style w:type="character" w:styleId="Avant"><w:rPr><w:rPrChange><w:rPr><w:strike/></w:rPr></w:rPrChange></w:rPr></w:style>',
+      '<w:style w:type="paragraph" w:styleId="Barre"><w:rPr><w:dstrike/></w:rPr></w:style>',
+    ].join("");
+    const style = (id: string) => `<w:rStyle w:val="${id}"/>`;
+    expect(
+      await word(
+        `${run("un", style("Fils"))}${run(" deux", style("Leve"))}${run(" trois", `${style("Fils")}<w:strike w:val="0"/>`)}${run(" quatre", style("Avant"))}${run(" cinq", "<w:rPrChange><w:rPr><w:strike/></w:rPr></w:rPrChange>")}`,
+        styles,
+      ),
+    ).toBe("~~un~~ deux trois quatre cinq");
+    expect(
+      await word(
+        `<w:pPr><w:pStyle w:val="Barre"/></w:pPr>${run("tout")}${run(" sauf", style("Leve"))}`,
+        styles,
+      ),
+    ).toBe("~~tout~~ sauf");
+  });
+
+  test("un ~~ écrit dans le document ne passe pas pour du barré", async () => {
+    expect(
+      await word(
+        `${run("~~non~~ environ ~500 ~")}${run("~ et ")}${run("~x~", BARRE)}${run("~ ~")}${run("y", BARRE)}`,
+      ),
+    ).toBe("~\\~non~\\~ environ ~500 ~\\~ et ~~\\~x\\~~~\\~ \\~~~y~~");
+  });
+
+  test("un texte barré et retiré en suivi des modifications ne sort qu'une fois, dans la liste", async () => {
+    const text = await word(
+      `${run("Fin")}<w:del w:id="1" w:author="A" w:date="2026-12-01T10:00:00Z"><w:r><w:rPr><w:strike/></w:rPr><w:delText>annulé</w:delText></w:r></w:del>`,
+    );
+    expect(text).toStartWith("Fin[modification 1]\n");
+    expect(text).toContain(
+      "[modification 1] suppression (A, 2026-12-01) : « ~~annulé~~ »",
+    );
+    expect(text.split("annulé")).toHaveLength(2);
+  });
+
+  test("OpenDocument : un ~~ écrit dans un passage supprimé est échappé", async () => {
+    expect(
+      await textOf(
+        odt(
+          '<text:tracked-changes><text:changed-region text:id="s1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>~~faux~~</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Fin<text:change text:change-id="s1"/></text:p>',
+        ),
+      ),
+    ).toContain("suppression (A) : « ~\\~faux~\\~ »");
+  });
+
+  test("OpenDocument : passage, paragraphe, style parent ; le plus proche l'emporte, un commentaire n'en hérite pas", async () => {
+    const style = (
+      family: string,
+      name: string,
+      line: string | null,
+      parent = "",
+    ) =>
+      `<style:style style:name="${name}" style:family="${family}"${parent ? ` style:parent-style-name="${parent}"` : ""}>${line === null ? "" : `<style:text-properties style:text-line-through-style="${line}" style:text-line-through-type="${line === "none" ? "none" : "single"}"/>`}</style:style>`;
+    const text = await textOf(
+      odt(
+        '<text:p>Le prestataire est <text:span text:style-name="Fils">Alpha</text:span> Beta.</text:p><text:p text:style-name="PB">tout <text:span text:style-name="Net">sauf</text:span><text:span text:style-name="Muet"> ceci</text:span><office:annotation><dc:creator>C</dc:creator><text:p>À revoir</text:p></office:annotation></text:p>',
+        {
+          automaticStyles: [
+            style("text", "Fils", null, "Barre"),
+            style("text", "Net", "none"),
+            style("text", "Muet", null),
+            style("paragraph", "PB", "solid"),
+          ].join(""),
+          styles: style("text", "Barre", "solid"),
+        },
+      ),
+    );
+    expect(text).toStartWith(
+      "Le prestataire est ~~Alpha~~ Beta.\n\n~~tout~~ sauf ~~ceci~~[commentaire 1]\n",
+    );
+    expect(text).toContain("[commentaire 1] (C) : À revoir");
   });
 });
 

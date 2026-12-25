@@ -798,7 +798,12 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   texte porte une marque (`[commentaire 1]`, `[modification 2]`) à l'endroit concerné, et la liste
   suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). Le texte lu ne
   contient ni ce qu'une modification ajoute ni ce qu'elle retire : le collègue IA le trouve dans la
-  liste ;
+  liste. Un commentaire ou une note posés sur un passage ajouté ou supprimé y gardent leur marque et leur texte,
+  dans un document OpenDocument aussi (#2008) ;
+- **un texte barré** (la mise en forme « Barré », simple ou double, posée à la main ou par un style)
+  est lu entre `~~` : « Le prestataire est ~~Alpha~~ Beta. » Le collègue IA sait qu'il a été rayé, et
+  ne le prend plus pour une décision en vigueur (#2007). Un trait dessiné sur un PDF n'est pas
+  reconnu : son texte est lu comme les autres ;
 - les notes de bas de page et de fin, de la même façon (`[note 1]`, puis leur texte). Une
   modification suivie dans une note ou dans un commentaire y porte aussi sa marque, et rejoint la
   même liste : une note en cours de relecture n'est jamais lue comme si la révision était acceptée
@@ -1019,6 +1024,10 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
   cellule écrite en blanc, couverte par une fusion, ou au format `;;;` appliqué sous condition (mise
   en forme conditionnelle), est lue sans marque. Le texte masqué d'une cellule OpenDocument, lui,
   n'est pas lu, pas plus qu'une forme masquée ancrée dans la cellule.
+- **Une cellule barrée est dite « (barrée) »**, à côté de sa référence, et sa valeur reste telle
+  quelle : c'est souvent ainsi qu'on annule une ligne d'un tableau de suivi (#2007). Si une partie
+  seulement du texte est barrée, elle est lue entre `~~`, et la cellule n'est pas dite barrée. C'est
+  la seule mise en forme dite ; un barré posé par une mise en forme conditionnelle ne l'est pas.
 - **Un lien vers un autre classeur n'est jamais suivi.** Le collègue IA est prévenu qu'il y en a ; la
   valeur qui en vient est celle que le classeur a gardée.
 - Les cellules fusionnées et les commentaires des cellules suivent les valeurs. Les dates sont
@@ -1096,6 +1105,7 @@ Commentaires sur la diapositive 2 :
 - **ses notes de l'orateur et ses commentaires, dits comme tels et jamais mêlés au texte** de la
   diapositive : ils la suivent, chacun sous son titre, avec l'auteur et la date d'un commentaire (et
   « réponse » pour la réponse à un commentaire) ;
+- un texte barré, entre `~~`, comme dans un document (#2007) ;
 - **une diapositive masquée est lue**, et dite « (diapositive masquée) » : vous la voyez dans votre
   éditeur, et elle compte souvent pour le fond.
 
