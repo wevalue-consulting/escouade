@@ -58,7 +58,7 @@ export const AUTORISATIONS_FR: Record<
   passwordManager: {
     title: "Mots de passe enregistrés",
     description:
-      "Une personne peut enregistrer des identifiants, et remplir une connexion ou un champ secret dans le navigateur d'un collègue IA.",
+      "Une personne peut enregistrer des identifiants et s'en servir pour connecter le navigateur d'un collègue IA, ou y remplir un champ secret.",
     utilisation:
       "identifiants enregistrés, ou connexions confiées à un collègue IA",
   },
