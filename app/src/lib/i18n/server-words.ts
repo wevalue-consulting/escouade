@@ -152,11 +152,9 @@ export function serverWords(text: string): string {
  */
 export function outcomeForPerson(text: string): string {
   // Escouade (#2208) : cette phrase arrive avec la marque d'un refus, que la personne ne lit pas.
-  const dit =
-    text === `Refused. ${APPEL_COUPE_PAR_UNE_ATTENTE}`
-      ? APPEL_COUPE_PAR_UNE_ATTENTE
-      : text;
-  return serverWords(outcomeIn(dit, locale()));
+  if (text === `Refused. ${APPEL_COUPE_PAR_UNE_ATTENTE}`)
+    return outcomeForPerson(APPEL_COUPE_PAR_UNE_ATTENTE);
+  return serverWords(outcomeIn(text, locale()));
 }
 
 /**
