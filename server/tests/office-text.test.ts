@@ -718,6 +718,85 @@ describe("un document OpenDocument texte", () => {
     expect(rest).toContain("[note 1] Voté le 3 mars.");
   });
 
+  // Ce que LibreOffice écrit dans un commentaire : l'auteur, la date, puis les initiales.
+  const COMMENTAIRE = (initiales: string) =>
+    `<office:annotation><dc:creator>Mme Fictive</dc:creator><dc:date>2026-12-16T09:00:00</dc:date><meta:date-string xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">16 décembre</meta:date-string>${initiales}<text:p>À confirmer</text:p></office:annotation>`;
+
+  test("#2008 : les initiales d'un commentaire ne se collent pas au texte", async () => {
+    for (const initiales of [
+      '<meta:creator-initials xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">F1</meta:creator-initials>',
+      '<loext:sender-initials xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0">F1</loext:sender-initials>',
+    ])
+      expect(
+        await textOf(
+          odt(`<text:p>Montant : ${COMMENTAIRE(initiales)}500 euros</text:p>`),
+        ),
+      ).toBe(
+        [
+          "Montant : [commentaire 1]500 euros",
+          "Commentaires du document :",
+          "[commentaire 1] (Mme Fictive, 2026-12-16) : À confirmer",
+        ].join("\n\n"),
+      );
+  });
+
+  test("#2008 : un commentaire et une note posés dans un ajout suivi gardent leur texte, l'ajout garde le sien", async () => {
+    const body = `${TRACKED}<text:p>Le budget est <text:change-start text:change-id="ct2"/>de 500 euros${COMMENTAIRE("")} environ<text:note text:id="n1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>Voté le 3 mars.</text:p></text:note-body></text:note></text:p><text:p>, hors taxes<text:change-end text:change-id="ct2"/>.</text:p>`;
+    const text = await textOf(odt(body));
+    expect(text).toStartWith("Le budget est [modification 1]\n\n.\n\n");
+    expect(text).toContain(
+      "[commentaire 1] (Mme Fictive, 2026-12-16) : À confirmer\n",
+    );
+    expect(text).toContain(
+      "[modification 1] ajout (Agent B, 2026-12-02) : « de 500 euros[commentaire 1] environ[note 1] / , hors taxes »",
+    );
+    expect(text).toContain("[note 1] Voté le 3 mars.");
+  });
+
+  test("#2008 : un commentaire et des notes posés dans un passage supprimé ne remplacent pas le texte supprimé", async () => {
+    const note = (id: string, classe: string, texte: string) =>
+      `<text:note text:id="${id}" text:note-class="${classe}"><text:note-citation>9</text:note-citation><text:note-body><text:p>${texte}</text:p></text:note-body></text:note>`;
+    const region = (id: string, texte: string) =>
+      `<text:changed-region text:id="${id}"><text:deletion><office:change-info><dc:creator>Agent A</dc:creator><dc:date>2026-12-01T10:00:00</dc:date></office:change-info>${texte}</text:deletion></text:changed-region>`;
+    const initiales =
+      '<meta:creator-initials xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">F1</meta:creator-initials>';
+    const text = await textOf(
+      odt(
+        `<text:tracked-changes>${region("s1", `<text:p>de 500 ${COMMENTAIRE(initiales)}euros${note("n1", "footnote", `Voté<text:s/>le ${COMMENTAIRE("")}3 mars.`)}</text:p><text:p>par an${note("n2", "endnote", "Fin.")}</text:p>`)}${region("s2", `<text:p>jamais ${COMMENTAIRE("")}désigné</text:p>`)}</text:tracked-changes><text:p>Le budget${COMMENTAIRE("")} est <text:change text:change-id="s1"/>.</text:p>`,
+      ),
+    );
+    expect(text).toBe(
+      [
+        "Le budget[commentaire 1] est [modification 1].",
+        "Commentaires du document :",
+        [1, 2, 3]
+          .map(
+            (n) => `[commentaire ${n}] (Mme Fictive, 2026-12-16) : À confirmer`,
+          )
+          .join("\n"),
+        "Modifications suivies, ni acceptées ni refusées (ni le texte, ni les commentaires, ni les notes ne contiennent ce qu'elles ajoutent ou retirent : chaque marque en tient la place) :",
+        "[modification 1] suppression (Agent A, 2026-12-01) : « de 500 [commentaire 2]euros[note 1] / par an[note de fin 1] »\n[modification 2] suppression (Agent A, 2026-12-01) : « jamais [commentaire 3]désigné »",
+        "Notes de bas de page :",
+        "[note 1] Voté le 3 mars.",
+        "Notes de fin :",
+        "[note de fin 1] Fin.",
+      ].join("\n\n"),
+    );
+  });
+
+  test("#2008 : dans un passage supprimé, un saut de ligne sépare les mots, un titre et un cadre de texte gardent le leur", async () => {
+    const lot = "Lot 12<text:line-break/>500 euros";
+    const text = await textOf(
+      odt(
+        `<text:tracked-changes><text:changed-region text:id="s1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>${lot}<text:note text:id="n1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:h>Objet</text:h><text:p>${lot}</text:p></text:note-body></text:note></text:p><text:p>avant<draw:frame><draw:text-box><text:p>cadre 1</text:p><text:p>cadre 2</text:p></draw:text-box></draw:frame>après</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Fin<text:change text:change-id="s1"/></text:p>`,
+      ),
+    );
+    expect(text).toContain(
+      "[modification 1] suppression (A) : « Lot 12 500 euros[note 1] / avant / cadre 1 / cadre 2 / après »",
+    );
+    expect(text).toContain("[note 1] Objet / Lot 12 500 euros");
+  });
+
   test("le texte masqué, les tables des matières et les citations de notes ne sont pas lus", async () => {
     const text = await textOf(
       odt(
@@ -1913,5 +1992,101 @@ describe("les en-têtes et pieds de page", () => {
         SUIVIES_LISTE,
       ].join("\n\n"),
     );
+  });
+});
+
+/*
+ * Escouade (#2009) : un commentaire résolu se lisait comme encore ouvert, et une réponse ne disait pas
+ * à quel commentaire elle répond.
+ */
+describe("un commentaire résolu ou une réponse le dit (#2009)", () => {
+  const lignes = (text: string) =>
+    text.split("\n").filter((line) => /^\[commentaire \d+\] \(/.test(line));
+
+  const word = (extended: string | null, raw?: Uint8Array) => {
+    const W14 =
+      'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
+    const comment = (id: number, ...paras: string[]) =>
+      `<w:comment w:id="${id}" w:author="A${id}">${paras.map((para) => `<w:p ${W14} w14:paraId="${para}"><w:r><w:t>${para}</w:t></w:r></w:p>`).join("")}</w:comment>`;
+    return docx(
+      `<w:p><w:r><w:t>Corps</w:t></w:r>${[1, 2, 3, 4, 5].map((id) => `<w:r><w:commentReference w:id="${id}"/></w:r>`).join("")}</w:p>`,
+      {
+        comments: `${comment(1, "0A", "0B")}${comment(2, "0C")}${comment(3, "0D")}${comment(4, "0E")}${comment(5, "0F")}`,
+        ...(extended === null
+          ? {}
+          : {
+              relationships:
+                '<Relationship Id="rIdEx" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>',
+              files: [
+                {
+                  name: "word/commentsExtended.xml",
+                  data: `<?xml version="1.0"?><w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">${extended}</w15:commentsEx>`,
+                  ...(raw ? { raw } : {}),
+                },
+              ],
+            }),
+      },
+    );
+  };
+
+  test("Word : résolu, réponse, et une réponse dont la discussion est résolue ; désignés par leur dernier paragraphe", async () => {
+    expect(
+      lignes(
+        await textOf(
+          word(
+            // La réponse à la réponse d'abord : son état ne vient pas d'une réponse déjà traitée.
+            '<w15:commentEx w15:paraId="0F" w15:paraIdParent="0C"/><w15:commentEx w15:paraId="0B" w15:done="1"/><w15:commentEx w15:paraId="0C" w15:paraIdParent="0B" w15:done="0"/><w15:commentEx w15:paraId="0D" w15:done="0"/><w15:commentEx w15:paraId="0E" w15:paraIdParent="FF" w15:done="0"/>',
+          ),
+        ),
+      ),
+    ).toEqual([
+      "[commentaire 1] (A1), résolu : 0A / 0B",
+      "[commentaire 2] (A2), réponse au commentaire 1, résolu : 0C",
+      "[commentaire 3] (A3) : 0D",
+      "[commentaire 4] (A4), réponse : 0E",
+      "[commentaire 5] (A5), réponse au commentaire 2, résolu : 0F",
+    ]);
+  });
+
+  test("Word : sans cette partie, les commentaires se lisent comme avant", async () => {
+    expect(lignes(await textOf(word(null)))).toEqual([
+      "[commentaire 1] (A1) : 0A / 0B",
+      "[commentaire 2] (A2) : 0C",
+      "[commentaire 3] (A3) : 0D",
+      "[commentaire 4] (A4) : 0E",
+      "[commentaire 5] (A5) : 0F",
+    ]);
+  });
+
+  test("Word : deux commentaires qui se répondent en boucle ne font pas tourner la lecture ; une partie abîmée laisse lire les commentaires", async () => {
+    const boucle =
+      '<w15:commentEx w15:paraId="0B" w15:paraIdParent="0C"/><w15:commentEx w15:paraId="0C" w15:paraIdParent="0B"/>';
+    expect(lignes(await textOf(word(boucle))).slice(0, 2)).toEqual([
+      "[commentaire 1] (A1), réponse au commentaire 2 : 0A / 0B",
+      "[commentaire 2] (A2), réponse au commentaire 1 : 0C",
+    ]);
+    expect(lignes(await textOf(word(boucle, POISON)))[1]).toBe(
+      "[commentaire 2] (A2) : 0C",
+    );
+  });
+
+  test("OpenDocument : les attributs de LibreOffice, dans le texte comme dans un passage supprimé", async () => {
+    const annotation = (name: string, attributes: string) =>
+      `<office:annotation xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" office:name="${name}" ${attributes}><dc:creator>${name}</dc:creator><text:p>t</text:p></office:annotation>`;
+    expect(
+      lignes(
+        await textOf(
+          odt(
+            `<text:tracked-changes><text:changed-region text:id="s1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>x${annotation("c3", 'loext:resolved="true"')}</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Corps${annotation("c1", 'loext:resolved="true"')}${annotation("c2", 'loext:parent-name="c1" loext:resolved="false"')}<text:change text:change-id="s1"/>${annotation("c4", 'loext:resolved="false"')}</text:p>`,
+          ),
+        ),
+      ),
+    ).toEqual([
+      "[commentaire 1] (c1), résolu : t",
+      // LibreOffice garde ouverte une réponse à un commentaire résolu, et l'écrit.
+      "[commentaire 2] (c2), réponse au commentaire 1 : t",
+      "[commentaire 3] (c3), résolu : t",
+      "[commentaire 4] (c4) : t",
+    ]);
   });
 });

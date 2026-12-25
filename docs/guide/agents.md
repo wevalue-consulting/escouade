@@ -796,9 +796,14 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   valeur dans la première cellule de la fusion (#1475) ;
 - **les commentaires et les modifications suivies, dits comme tels et jamais mêlés au texte** : le
   texte porte une marque (`[commentaire 1]`, `[modification 2]`) à l'endroit concerné, et la liste
-  suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). Le texte lu ne
+  suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). **Un commentaire résolu
+  est dit « résolu »**, et une réponse dit à quel commentaire elle répond (« réponse au
+  commentaire 1 »), quand le fichier le garde : un document enregistré depuis Word 2013, ou par
+  LibreOffice (#2009). Dans Word, une réponse suit le commentaire qui ouvre la discussion ; dans LibreOffice,
+  chacun a son propre état. Le texte lu ne
   contient ni ce qu'une modification ajoute ni ce qu'elle retire : le collègue IA le trouve dans la
-  liste ;
+  liste. Un commentaire ou une note posés sur un passage ajouté ou supprimé y gardent leur marque et leur texte,
+  dans un document OpenDocument aussi (#2008) ;
 - les notes de bas de page et de fin, de la même façon (`[note 1]`, puis leur texte). Une
   modification suivie dans une note ou dans un commentaire y porte aussi sa marque, et rejoint la
   même liste : une note en cours de relecture n'est jamais lue comme si la révision était acceptée
@@ -1097,7 +1102,8 @@ Commentaires sur la diapositive 2 :
   diapositive : ils la suivent, chacun sous son titre, avec l'auteur et la date d'un commentaire (et
   « réponse » pour la réponse à un commentaire) ;
 - **une diapositive masquée est lue**, et dite « (diapositive masquée) » : vous la voyez dans votre
-  éditeur, et elle compte souvent pour le fond.
+  éditeur, et elle compte souvent pour le fond ;
+- une discussion résolue dans PowerPoint est dite « résolu », ses réponses aussi (#2009).
 
 Ce qui n'est **pas** lu : une forme masquée (dans le volet de sélection de PowerPoint, ou rendue
 invisible dans LibreOffice Impress) et le texte masqué, dont le collègue IA apprend seulement

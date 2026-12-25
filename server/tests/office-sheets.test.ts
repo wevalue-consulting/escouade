@@ -929,6 +929,18 @@ describe("un classeur OpenDocument", () => {
     );
   });
 
+  test("les initiales de l'auteur ne sont pas lues avec le commentaire d'une cellule (#2008)", async () => {
+    const text = await textOf(
+      ods(
+        '<table:table table:name="Suivi"><table:table-row><table:table-cell office:value-type="float" office:value="2"><office:annotation><dc:creator>Mme Fictive</dc:creator><meta:creator-initials xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">F1</meta:creator-initials><text:p>500 euros</text:p></office:annotation><text:p>2</text:p></table:table-cell></table:table-row></table:table>',
+      ),
+    );
+    expect(text).toContain("Suivi!A1 = 2");
+    expect(text).toContain(
+      "[commentaire 1] Suivi!A1 (Mme Fictive) : 500 euros",
+    );
+  });
+
   test("une fusion de trois colonnes (cellules couvertes répétées) ne décale pas la suite ; une fusion et un commentaire après une cellule répétée sont à leur cellule", async () => {
     const float = (value: number, extra = "") =>
       `<table:table-cell${extra} office:value-type="float" office:value="${value}"><text:p>${value}</text:p></table:table-cell>`;
