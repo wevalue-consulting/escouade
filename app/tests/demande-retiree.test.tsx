@@ -137,7 +137,7 @@ for (const [status, raison] of [
     );
     await view.findByText("Demande retirée : le courriel n'a pas été envoyé.");
     expect(view.container.textContent).not.toMatch(
-      /Envoi incertain|Vérifiez votre messagerie|withdrawn/,
+      /Envoi incertain|Demandez à un destinataire|withdrawn/,
     );
   });
 

@@ -258,6 +258,11 @@ describe("un envoi qui n'est pas accepté n'a pas de copie", () => {
       const resultat = await envoyer(boite, { ...ENVOI, to: [COUPURE] });
       expect(resultat.isError).toBe(true);
       expect(resultat.text).toContain("peut-être");
+      // #2222 : arrivé, et pourtant sans copie : le collègue IA l'apprend, et qui peut le dire.
+      expect(resultat.text).toContain(
+        "son absence ne prouve pas que rien n'est parti",
+      );
+      expect(resultat.text).toContain("demandé à un destinataire");
       expect(boite.recus).toHaveLength(1);
       const [recu] = boite.recus;
       const messageId = await messageIdDe(recu?.brut ?? "");

@@ -4500,8 +4500,10 @@ collègue IA vous donne le code de la réponse : un refus temporaire (code en 4x
 plus tard, sur une nouvelle validation ; un refus définitif (code en 5xx) ne se refait pas tel
 quel. Pour votre adresse, l'exploitant vérifie que le serveur d'envoi l'autorise pour votre
 compte ; pour le message, relisez-le, ou écrivez depuis votre messagerie (#1673).
-En cas d'**envoi incertain**, ne renvoyez rien tant que le service de messagerie n'a pas confirmé
-que le premier courriel n'est pas parti.
+En cas d'**envoi incertain**, le courriel a pu arriver, même s'il n'est pas dans votre dossier des
+messages envoyés : Escouade n'y dépose une copie qu'après un envoi accepté. Demandez à un
+destinataire s'il l'a reçu avant tout nouvel envoi. L'exploitant peut aussi le chercher dans le
+journal du serveur d'envoi (#2222).
 
 Exemple : « Résume les messages non lus de ma boîte, puis range celui du budget dans Archives. »
 Ou : « Lis le contrat joint au message de Bob et dis-moi sa date de fin. »

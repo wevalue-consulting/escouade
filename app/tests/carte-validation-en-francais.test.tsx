@@ -1603,6 +1603,12 @@ test("#1241, le reçu privé distingue les adresses, même après rechargement d
     ),
   ).toHaveLength(2);
   expect(view.getAllByText("Envoi incertain")).toHaveLength(5);
+  // #2222 : une boîte sans copie ne prouve pas que rien n'est parti.
+  expect(
+    view.getAllByText(
+      "Le courriel a pu arriver, même s'il n'est pas dans vos messages envoyés. Demandez à un destinataire avant tout nouvel envoi.",
+    ),
+  ).toHaveLength(5);
   expect(view.container.querySelector("a,button")).toBeNull();
   expect(view.container.textContent).not.toMatch(
     /Sent to|Livré|tiers@|externe/,

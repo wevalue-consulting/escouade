@@ -2702,7 +2702,7 @@ async function sendMail(
   if (!mail.accepted.length) {
     return withMail(
       {
-        text: "Le résultat de l'envoi est incertain. Vérifiez la messagerie avant toute nouvelle tentative.",
+        text: `Le résultat de l'envoi est incertain. ${ENVOI_INCERTAIN}`,
         isError: true,
         truncated: false,
         identifiers: { smtpOutcome: "uncertain", messageId },
@@ -2925,10 +2925,17 @@ const AUTRES_OUTILS_IMAP: ReadonlySet<string> = new Set([
   "create_draft",
 ]);
 
+/**
+ * #2222 : la copie dans les messages envoyés n'est déposée qu'après l'acceptation (#1402). Après un envoi
+ * incertain, elle manque donc même quand le courriel est arrivé : seul un destinataire peut le dire.
+ */
+const ENVOI_INCERTAIN =
+  "L'envoi a peut-être eu lieu. Aucune copie n'est déposée dans les messages envoyés après un envoi incertain : son absence ne prouve pas que rien n'est parti. Ne renvoyez pas le courriel avant que la personne ait demandé à un destinataire s'il l'a reçu.";
+
 function echec(error: unknown, outil: string): McpCallResult {
   const apres =
     outil === "send_mail"
-      ? " L'envoi a peut-être eu lieu : vérifiez avant de réessayer."
+      ? ` ${ENVOI_INCERTAIN}`
       : outil === "create_draft" || outil === "move_mail"
         ? " L'écriture a peut-être eu lieu : relisez avant de réessayer."
         : "";
