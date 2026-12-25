@@ -235,7 +235,7 @@ describe("une présentation PowerPoint", () => {
         "Choix",
         "## Diapositive 2 sur 2",
         "Deuxième",
-        "1. Un\n1. Deux",
+        "1. Un\n2. Deux",
         "Sans puce",
         "Texte simple",
       ].join("\n\n"),

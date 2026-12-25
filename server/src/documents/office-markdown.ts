@@ -52,6 +52,16 @@
  */
 
 import { compoundFileRefusal } from "./fichier-composite";
+import {
+  formatNumber,
+  ListCounters,
+  MAX_MODEL,
+  type NumberLevel,
+  type NumberLevels,
+  type Script,
+  scripted,
+  wordNumberParts,
+} from "./numerotation";
 import { type Attributes, parseXml, type XmlHandler } from "./office-xml";
 import {
   RESTRICTION_KINDS,
@@ -440,7 +450,10 @@ type Paragraph = {
   text: string;
   /** Niveau de titre, de 1 à 6, ou 0. */
   heading: number;
-  list: { level: number; ordered: boolean; continuation: boolean } | null;
+  /** `label` : le numéro affiché (« Article 2 », « a) »), ou null pour une puce (#2198). */
+  list: { level: number; label: string | null; continuation: boolean } | null;
+  /** #2198 : le numéro d'un titre numéroté. */
+  label?: string | null;
   /** Les blocs nés dans ce paragraphe (zone de texte, cadre) : rendus juste après lui. */
   after: Collector;
   /** Où va ce paragraphe une fois terminé. */
@@ -454,12 +467,18 @@ function renderParagraph(paragraph: Paragraph): Block | null {
   if (text.trim() === "") return null;
   if (paragraph.heading > 0) {
     const line = text.replace(/\s*\n\s*/g, " ").trim();
-    return { text: `${"#".repeat(paragraph.heading)} ${line}`, list: false };
+    const label = paragraph.label ? `${paragraph.label} ` : "";
+    return {
+      text: `${"#".repeat(paragraph.heading)} ${label}${line}`,
+      list: false,
+    };
   }
   if (paragraph.list) {
-    const { level, ordered, continuation } = paragraph.list;
+    const { level, label, continuation } = paragraph.list;
     const indent = "  ".repeat(Math.min(level, 9));
-    const marker = continuation ? "   " : ordered ? "1. " : "- ";
+    // Un numéro nu prend un point : « 1 Un » ne se lirait pas comme une liste.
+    const number = label && /^\d+$/.test(label) ? `${label}.` : label;
+    const marker = continuation ? "   " : number ? `${number} ` : "- ";
     return {
       text: `${indent}${marker}${text.replace(/\n/g, `\n${indent}   `)}`,
       list: true,
@@ -792,7 +811,15 @@ function soundGeneratedFields(body: Uint8Array): ReadonlySet<number> {
   return fields.sound;
 }
 
+/** `w:vertAlign` : l'exposant, l'indice, ou `null` (`baseline`), qui lève celui d'un style. */
+function wordScript(value: string | undefined): Script | null {
+  if (value === "superscript") return "super";
+  return value === "subscript" ? "sub" : null;
+}
+
 type WordStyle = {
+  /** #2198 : le style met son texte en exposant ou en indice. */
+  script?: Script | null;
   basedOn?: string;
   name?: string;
   outline?: number;
@@ -942,6 +969,8 @@ function readWordStyles(bytes: Uint8Array | null): WordStyles {
       } else if (name === "w:name") current.name = attributes["w:val"];
       else if (name === "w:outlineLvl")
         current.outline = intAttribute(attributes["w:val"]);
+      else if (name === "w:vertAlign" && open.change === 0)
+        current.script = wordScript(attributes["w:val"]);
       else if (name === "w:numId") current.numId = attributes["w:val"];
       else if (name === "w:ilvl")
         current.ilvl = intAttribute(attributes["w:val"]);
@@ -982,53 +1011,188 @@ function styleHeading(
 function styleNumbering(
   styles: Map<string, WordStyle>,
   id: string | undefined,
-): { numId?: string; ilvl?: number } {
+): { numId?: string; ilvl?: number; styles?: string[] } {
+  // Un style peut ne redéfinir que son niveau, et tenir sa liste de son parent.
+  const chain: string[] = [];
+  let ilvl: number | undefined;
   for (let hops = 0, at = id; at !== undefined && hops < 16; hops++) {
     const style = styles.get(at);
-    if (!style) return {};
+    if (!style) break;
+    chain.push(at);
+    ilvl ??= style.ilvl;
     if (style.numId !== undefined)
-      return { numId: style.numId, ilvl: style.ilvl };
+      return { numId: style.numId, ilvl, styles: chain };
     at = style.basedOn;
   }
   return {};
 }
 
-/** Les listes : pour chaque `numId` et chaque niveau, numérotée ou à puces. */
-function readWordNumbering(
-  bytes: Uint8Array | null,
-): (numId: string, level: number) => boolean {
-  const abstracts = new Map<string, Map<number, boolean>>();
-  const nums = new Map<string, string>();
-  if (bytes) {
-    let abstract: Map<number, boolean> | null = null;
+type WordAbstractList = {
+  levels: Map<number, NumberLevel>;
+  /** Le style de paragraphe que chaque niveau numérote (`w:pStyle`). */
+  styles: Map<string, number>;
+  /** Le style de liste auquel elle renvoie. */
+  uses?: string;
+};
+
+type WordList = {
+  abstract: string;
+  /** Les niveaux que cette liste redéfinit, et les numéros où elle repart. */
+  levels: Map<number, NumberLevel>;
+  restarts: Map<number, number>;
+};
+
+/** Une liste, sa définition et ses propres niveaux réunis. `id` : la définition, dont le compte est partagé. */
+type WordDefinition = {
+  id: string;
+  levels: NumberLevels;
+  styles: ReadonlyMap<string, number>;
+  restarts: ReadonlyMap<number, number>;
+};
+
+/**
+ * Escouade (#2198) : les listes numérotées d'un document Word. Deux listes (`w:num`) d'une même
+ * définition (`w:abstractNum`) partagent leur compte, sauf là où l'une repart (`w:startOverride`).
+ */
+class WordNumbering {
+  private readonly abstracts = new Map<string, WordAbstractList>();
+  /** La définition que porte chaque style de liste (`w:styleLink`). */
+  private readonly byStyle = new Map<
+    string,
+    { id: string; abstract: WordAbstractList }
+  >();
+  private readonly lists = new Map<string, WordList>();
+  private readonly definitions = new Map<string, WordDefinition | null>();
+
+  constructor(bytes: Uint8Array | null) {
+    if (!bytes) return;
+    let abstract: WordAbstractList | null = null;
+    let abstractId = "";
+    let list: WordList | null = null;
     let level: number | undefined;
-    let num: string | null = null;
+    let current: NumberLevel | null = null;
     parseXml(bytes, {
-      open(name, attributes) {
-        if (name === "w:abstractNum") {
-          abstract = new Map();
-          abstracts.set(attributes["w:abstractNumId"] ?? "", abstract);
-        } else if (name === "w:lvl" && abstract) {
-          level = intAttribute(attributes["w:ilvl"]);
-        } else if (name === "w:numFmt" && abstract && level !== undefined) {
-          const format = attributes["w:val"] ?? "bullet";
-          abstract.set(level, format !== "bullet" && format !== "none");
-        } else if (name === "w:num") {
-          num = attributes["w:numId"] ?? null;
-        } else if (name === "w:abstractNumId" && num !== null) {
-          nums.set(num, attributes["w:val"] ?? "");
+      open: (name, attributes) => {
+        const value = attributes["w:val"];
+        switch (name) {
+          case "w:abstractNum":
+            abstract = { levels: new Map(), styles: new Map() };
+            abstractId = attributes["w:abstractNumId"] ?? "";
+            this.abstracts.set(abstractId, abstract);
+            return;
+          case "w:num":
+            list = { abstract: "", levels: new Map(), restarts: new Map() };
+            this.lists.set(attributes["w:numId"] ?? "", list);
+            return;
+          case "w:abstractNumId":
+            if (list) list.abstract = value ?? "";
+            return;
+          case "w:styleLink":
+            if (abstract && value && !this.byStyle.has(value))
+              this.byStyle.set(value, { id: abstractId, abstract });
+            return;
+          case "w:numStyleLink":
+            if (abstract) abstract.uses = value;
+            return;
+          case "w:lvlOverride":
+            level = intAttribute(attributes["w:ilvl"]);
+            return;
+          case "w:startOverride": {
+            const start = intAttribute(value);
+            if (list && level !== undefined && start !== undefined)
+              list.restarts.set(level, start);
+            return;
+          }
+          case "w:lvl": {
+            level = intAttribute(attributes["w:ilvl"]);
+            // Sans modèle (`w:lvlText`), le numéro seul, suivi d'un point.
+            current = { format: "decimal", parts: [level ?? 0, "."], start: 0 };
+            const levels = list?.levels ?? abstract?.levels;
+            // Word a neuf niveaux ; un rang au-delà n'est jamais affiché.
+            if (level !== undefined && level >= 0 && level < 9)
+              levels?.set(level, current);
+            return;
+          }
         }
+        if (!current) return;
+        if (name === "w:numFmt") current.format = value ?? "bullet";
+        else if (name === "w:lvlText")
+          current.parts = wordNumberParts(value ?? "");
+        else if (name === "w:start") current.start = intAttribute(value) ?? 0;
+        else if (name === "w:lvlRestart") current.restart = intAttribute(value);
+        else if (name === "w:isLgl")
+          current.decimal = value === undefined || ooxmlTrue(value);
+        else if (
+          name === "w:pStyle" &&
+          abstract &&
+          value &&
+          level !== undefined
+        )
+          abstract.styles.set(value, level);
       },
-      close(name) {
+      close: (name) => {
         if (name === "w:abstractNum") abstract = null;
-        else if (name === "w:lvl") level = undefined;
-        else if (name === "w:num") num = null;
+        else if (name === "w:num") list = null;
+        else if (name === "w:lvl") current = null;
+        else if (name === "w:lvlOverride") level = undefined;
       },
       text() {},
     });
   }
-  return (numId, level) =>
-    abstracts.get(nums.get(numId) ?? "")?.get(level) ?? false;
+
+  /** La définition d'une liste, à travers le style de liste auquel elle renvoie. */
+  private definition(numId: string): WordDefinition | null {
+    let found = this.definitions.get(numId);
+    if (found === undefined) {
+      found = this.resolve(numId);
+      this.definitions.set(numId, found);
+    }
+    return found;
+  }
+
+  private resolve(numId: string): WordDefinition | null {
+    const list = this.lists.get(numId);
+    const own = list && this.abstracts.get(list.abstract);
+    if (!own) return null;
+    const { id, abstract } = this.byStyle.get(own.uses ?? "") ?? {
+      id: list.abstract,
+      abstract: own,
+    };
+    return {
+      id,
+      restarts: list.restarts,
+      styles: abstract.styles,
+      levels: new Map([...abstract.levels, ...list.levels]),
+    };
+  }
+
+  /** Le niveau qu'une liste donne à un style de paragraphe. */
+  levelOf(numId: string, styles: readonly string[] = []): number | undefined {
+    const levels = this.definition(numId)?.styles;
+    const style = styles.find((name) => levels?.has(name));
+    return style === undefined ? undefined : levels?.get(style);
+  }
+
+  /** Un compte neuf : le corps, un en-tête, les notes ont chacun le leur. */
+  counter(): (numId: string, level: number) => string | null {
+    const counters = new Map<string, ListCounters>();
+    const restarted = new Set<string>();
+    return (numId, level) => {
+      const found = this.definition(numId);
+      if (!found) return null;
+      const { id, levels, restarts } = found;
+      let counter = counters.get(id);
+      if (!counter) {
+        counter = new ListCounters();
+        counters.set(id, counter);
+      }
+      // Une liste ne repart qu'à son premier paragraphe de ce niveau.
+      const key = `${numId}/${level}`;
+      const restart = restarted.has(key) ? undefined : restarts.get(level);
+      restarted.add(key);
+      return counter.next(level, levels, restart);
+    };
+  }
 }
 
 /** Où vont les commentaires ou les notes d'une partie, une fois lus. */
@@ -1080,6 +1244,8 @@ class WordReader implements XmlHandler {
   private run: {
     direct?: boolean;
     style?: string;
+    /** #2198 : en exposant ou en indice, posé sur le passage ; `null` : ni l'un ni l'autre. */
+    script?: Script | null;
     hidden?: boolean;
     counted: boolean;
   } | null = null;
@@ -1088,6 +1254,8 @@ class WordReader implements XmlHandler {
   private inText = false;
   /** #1651 : l'instruction d'un champ, gardée par `fields`, jamais lue. */
   private inInstruction = false;
+  /** #2198 : le numéro du paragraphe suivant d'une liste. */
+  private readonly numberOf: (numId: string, level: number) => string | null;
   /** Les marques nées hors d'un paragraphe (un commentaire ouvert entre deux), pour le suivant. */
   private pending = "";
   private container: {
@@ -1099,7 +1267,7 @@ class WordReader implements XmlHandler {
   constructor(
     top: Sink,
     private readonly styles: WordStyles,
-    private readonly ordered: (numId: string, level: number) => boolean,
+    private readonly numbering: WordNumbering,
     private readonly annexes: Annexes,
     private readonly room: () => number,
     private readonly part: WordContainer | null,
@@ -1107,6 +1275,7 @@ class WordReader implements XmlHandler {
     private readonly fields = new WordFields(new Set()),
   ) {
     this.sinks = [top];
+    this.numberOf = numbering.counter();
   }
 
   private get sink(): Sink {
@@ -1217,6 +1386,8 @@ class WordReader implements XmlHandler {
       const off = value === "0" || value === "false" || value === "off";
       if (name === "w:vanish" && this.run) this.run.direct = !off;
       else if (name === "w:rStyle" && this.run) this.run.style = value;
+      else if (name === "w:vertAlign" && this.run)
+        this.run.script = wordScript(value);
       return;
     }
     if (this.inTcPr > 0) {
@@ -1411,7 +1582,20 @@ class WordReader implements XmlHandler {
       }
       return;
     }
-    this.append(text);
+    this.append(scripted(text, this.runScript()));
+  }
+
+  /** #2198 : l'exposant du passage, posé sur lui, ou par son style de caractère. */
+  private runScript(): Script | undefined {
+    const { styles, run } = this;
+    if (!run) return undefined;
+    if (run.script !== undefined) return run.script ?? undefined;
+    for (let hops = 0, at = run.style; at !== undefined && hops < 16; hops++) {
+      const style = styles.character.get(at);
+      if (style?.script !== undefined) return style.script ?? undefined;
+      at = style?.basedOn;
+    }
+    return undefined;
   }
 
   close(name: string): void {
@@ -1521,17 +1705,18 @@ class WordReader implements XmlHandler {
       outline !== undefined && outline >= 0 && outline < 9
         ? Math.min(outline + 1, 6)
         : styleHeading(this.styles.paragraph, paragraph.style);
-    if (paragraph.heading > 0) return;
     const fromStyle = styleNumbering(this.styles.paragraph, paragraph.style);
     const numId = paragraph.numId ?? fromStyle.numId;
     if (numId === undefined || numId === "0") return;
-    const raw = paragraph.ilvl ?? fromStyle.ilvl ?? 0;
+    const raw =
+      paragraph.ilvl ??
+      fromStyle.ilvl ??
+      this.numbering.levelOf(numId, fromStyle.styles) ??
+      0;
     const level = raw >= 0 ? Math.min(raw, 8) : 0;
-    paragraph.list = {
-      level,
-      ordered: this.ordered(numId, level),
-      continuation: false,
-    };
+    const label = this.numberOf(numId, level);
+    if (paragraph.heading > 0) paragraph.label = label;
+    else paragraph.list = { level, label, continuation: false };
   }
 }
 
@@ -1783,7 +1968,7 @@ function readWord(
     return entry ? readXml(zip, entry) : null;
   };
   const styles = readWordStyles(part("styles"));
-  const ordered = readWordNumbering(part("numbering"));
+  const numbering = new WordNumbering(part("numbering"));
   const annexes = new Annexes();
   const room = () => writer.room;
 
@@ -1794,7 +1979,7 @@ function readWord(
     new WordReader(
       writer,
       styles,
-      ordered,
+      numbering,
       annexes,
       room,
       null,
@@ -1831,7 +2016,7 @@ function readWord(
           new WordReader(
             collector,
             styles,
-            ordered,
+            numbering,
             into,
             room,
             null,
@@ -1855,7 +2040,7 @@ function readWord(
     if (bytes) {
       parseXml(
         bytes,
-        new WordReader(new Collector(), styles, ordered, annexes, room, {
+        new WordReader(new Collector(), styles, numbering, annexes, room, {
           element,
           found,
           cited: new Set(slots.map((slot) => slot.id)),
@@ -2405,8 +2590,79 @@ const ODT_SKIPPED: ReadonlySet<string> = new Set([
   "table:table-source",
 ]);
 
-/** Les styles de liste : pour chaque style et chaque niveau (à partir de 1), numérotée ou non. */
-type ListStyles = Map<string, Map<number, boolean>>;
+/** Les styles de liste : pour chaque style, ses niveaux, comptés à partir de 0 (#2198). */
+type ListStyles = Map<string, Map<number, NumberLevel>>;
+
+/** Les formats de numéro d'OpenDocument, nommés comme dans Word. Tout autre s'écrit en chiffres. */
+const ODF_NUMBER_FORMATS: Readonly<Record<string, string>> = {
+  "": "none",
+  a: "lowerLetter",
+  A: "upperLetter",
+  i: "lowerRoman",
+  I: "upperRoman",
+  "01, 02, 03, ...": "decimalZero",
+};
+
+/**
+ * Un niveau de liste OpenDocument (#2198). LibreOffice écrit son modèle en entier
+ * (`loext:num-list-format`, « %1%.%2% ») ; la norme, un préfixe, un suffixe et le nombre de niveaux.
+ */
+function odfNumberLevel(level: number, attributes: Attributes): NumberLevel {
+  const model = attributes["?:num-list-format"];
+  const shown = intAttribute(attributes["text:display-levels"]) ?? 1;
+  const first = Math.max(0, level + 1 - Math.max(1, shown));
+  const parts: (string | number)[] = [];
+  if (model !== undefined) {
+    for (const part of model.slice(0, MAX_MODEL).split(/(%\d{1,2}%)/))
+      if (/^%\d+%$/.test(part)) parts.push(Number(part.slice(1, -1)) - 1);
+      else parts.push(part);
+  } else {
+    parts.push((attributes["style:num-prefix"] ?? "").slice(0, MAX_MODEL));
+    for (let at = first; at <= level; at++)
+      parts.push(...(at > first ? ["."] : []), at);
+    parts.push((attributes["style:num-suffix"] ?? "").slice(0, MAX_MODEL));
+  }
+  return {
+    format:
+      ODF_NUMBER_FORMATS[attributes["style:num-format"] ?? ""] ?? "decimal",
+    parts,
+    start: intAttribute(attributes["text:start-value"]) ?? 1,
+    // L'extension où LibreOffice garde le `w:isLgl` de Word.
+    decimal: attributes["?:is-legal"] === "true",
+  };
+}
+
+/** `style:text-position` : « super 58% », « 33% 58% », « -33% 58% ». */
+function odfScript(value: string | undefined): Script | null | undefined {
+  if (value === undefined) return undefined;
+  const [height = ""] = value.trim().split(/\s+/);
+  if (height === "super" || Number.parseFloat(height) > 0) return "super";
+  return height === "sub" || height.startsWith("-") ? "sub" : null;
+}
+
+type OdfStyle = HiddenStyle & {
+  bases: string[];
+  /** #2198 : la liste que le style de paragraphe nomme ; vide, il n'en a aucune. */
+  listName?: string;
+  /** #2198 : le style met son texte en exposant ou en indice ; `null` : il l'en sort. */
+  script?: Script | null;
+};
+
+/** La première valeur que donne un style ou l'un de ses parents. */
+function odfStyleValue<T>(
+  styles: ReadonlyMap<string, OdfStyle>,
+  name: string | undefined,
+  read: (style: OdfStyle) => T | undefined,
+): T | undefined {
+  for (let hops = 0, at = name; at !== undefined && hops < 16; hops++) {
+    const style = styles.get(at);
+    if (!style) return undefined;
+    const value = read(style);
+    if (value !== undefined) return value;
+    at = style.bases[0];
+  }
+  return undefined;
+}
 
 /**
  * Les styles d'un document OpenDocument dont la lecture a besoin : les styles de liste, et le
@@ -2418,14 +2674,34 @@ type ListStyles = Map<string, Map<number, boolean>>;
  */
 type OdtStyles = {
   list: ListStyles;
-  paragraph: Map<string, HiddenStyle & { bases: string[] }>;
-  text: Map<string, HiddenStyle & { bases: string[] }>;
+  /** #2198 : la numérotation des titres (`text:outline-style`), par niveau à partir de 0. */
+  outline: Map<number, NumberLevel>;
+  paragraph: Map<string, OdfStyle>;
+  text: Map<string, OdfStyle>;
   hiddenDefaults: Set<string>;
 };
+
+/**
+ * #2198 : l'exposant d'un passage : celui de son style, sinon celui du passage qui le porte. `null`
+ * (« 0% 100% ») remet à la ligne de base, et ne s'hérite donc pas comme une absence.
+ */
+function odfSpanScript(
+  styles: OdtStyles,
+  attributes: Attributes,
+  outer: Script | null | undefined,
+): Script | null | undefined {
+  const own = odfStyleValue(
+    styles.text,
+    attributes["text:style-name"],
+    (style) => style.script,
+  );
+  return own === undefined ? outer : own;
+}
 
 function newOdtStyles(): OdtStyles {
   return {
     list: new Map(),
+    outline: new Map(),
     paragraph: new Map(),
     text: new Map(),
     hiddenDefaults: new Set(),
@@ -2466,14 +2742,18 @@ function odfStyleHides(
 }
 
 function odtStylesHandler(styles: OdtStyles): XmlHandler {
-  let list: Map<number, boolean> | null = null;
-  let style: (HiddenStyle & { hidden: boolean; bases: string[] }) | null = null;
+  let list: Map<number, NumberLevel> | null = null;
+  let style: (OdfStyle & { hidden: boolean }) | null = null;
   let defaultFamily: string | null = null;
   return {
     open(name, attributes) {
       if (name === "text:list-style") {
         list = new Map();
         styles.list.set(attributes["style:name"] ?? "", list);
+        return;
+      }
+      if (name === "text:outline-style") {
+        list = styles.outline;
         return;
       }
       if (name === "style:style") {
@@ -2492,6 +2772,7 @@ function odtStylesHandler(styles: OdtStyles): XmlHandler {
         if (!existing) map.set(id, style);
         const parent = attributes["style:parent-style-name"];
         if (parent !== undefined) addStyleBase(style, parent);
+        style.listName ??= attributes["style:list-style-name"];
         return;
       }
       if (name === "style:default-style") {
@@ -2499,6 +2780,8 @@ function odtStylesHandler(styles: OdtStyles): XmlHandler {
         return;
       }
       if (name === "style:text-properties" && list === null) {
+        if (style)
+          style.script ??= odfScript(attributes["style:text-position"]);
         if (!odfDisplayHides(attributes["text:display"])) return;
         if (style) style.hidden = true;
         else if (defaultFamily !== null)
@@ -2506,16 +2789,23 @@ function odtStylesHandler(styles: OdtStyles): XmlHandler {
         return;
       }
       if (!list) return;
-      const level = intAttribute(attributes["text:level"]) ?? 1;
-      if (name === "text:list-level-style-number") list.set(level, true);
+      const level = (intAttribute(attributes["text:level"]) ?? 1) - 1;
+      // OpenDocument a dix niveaux.
+      if (level < 0 || level > 9) return;
+      if (
+        name === "text:list-level-style-number" ||
+        name === "text:outline-level-style"
+      )
+        list.set(level, odfNumberLevel(level, attributes));
       else if (
         name === "text:list-level-style-bullet" ||
         name === "text:list-level-style-image"
       )
-        list.set(level, false);
+        list.set(level, { format: "bullet", parts: [], start: 1 });
     },
     close(name) {
-      if (name === "text:list-style") list = null;
+      if (name === "text:list-style" || name === "text:outline-style")
+        list = null;
       else if (name === "style:style") style = null;
       else if (name === "style:default-style") defaultFamily = null;
     },
@@ -2562,8 +2852,20 @@ class OdtReader implements XmlHandler {
     rows: number;
   }[] = [];
   private readonly rowRepeats: number[] = [];
-  private readonly lists: { style: string; level: number; started: boolean }[] =
-    [];
+  private readonly lists: {
+    style: string;
+    level: number;
+    started: boolean;
+    /** #2198 : le compte de la liste, partagé par ses niveaux ; ce que l'élément en change. */
+    counters: ListCounters;
+    itemStyle?: string | undefined;
+    restart?: number | undefined;
+  }[] = [];
+  /** #2198 : les comptes des listes déjà lues, par identifiant et par style, et celui des titres. */
+  private readonly listCounters = new Map<string, ListCounters>();
+  private readonly headings = new ListCounters();
+  /** #2198 : l'exposant de chaque `text:span` ouvert. */
+  private readonly scripts: (Script | null | undefined)[] = [];
   private styleSection: { handler: XmlHandler; depth: number } | null = null;
   private region: RegionState | null = null;
   /** Les insertions ouvertes dans le corps : leur texte va à la modification, pas au corps. */
@@ -2595,6 +2897,44 @@ class OdtReader implements XmlHandler {
     readonly regions = new Map<string, Region>(),
   ) {
     this.sinks = [top];
+  }
+
+  /** #2198 : le compte d'une liste : neuf, ou celui d'une liste d'avant qu'elle continue. */
+  private countersOf(style: string, attributes: Attributes): ListCounters {
+    const continued = attributes["text:continue-list"];
+    const counters =
+      (continued !== undefined
+        ? this.listCounters.get(`#${continued}`)
+        : attributes["text:continue-numbering"] === "true"
+          ? this.listCounters.get(style)
+          : undefined) ?? new ListCounters();
+    this.listCounters.set(style, counters);
+    const id = attributes["xml:id"];
+    if (id !== undefined) this.listCounters.set(`#${id}`, counters);
+    return counters;
+  }
+
+  private listLabel(list: OdtReader["lists"][number]): string | null {
+    const levels = this.styles.list.get(list.itemStyle ?? list.style);
+    return list.counters.next(list.level, levels ?? new Map(), list.restart);
+  }
+
+  /** #2198 : un titre hors d'une liste suit la numérotation des chapitres, sauf si son style la lève. */
+  private headingLabel(attributes: Attributes): string | null {
+    const listName = odfStyleValue(
+      this.styles.paragraph,
+      attributes["text:style-name"],
+      (style) => style.listName,
+    );
+    if (listName === "" || attributes["text:is-list-header"] === "true")
+      return null;
+    const outline = intAttribute(attributes["text:outline-level"]) ?? 1;
+    const level = Math.min(Math.max(outline, 1), 10) - 1;
+    const restart =
+      attributes["text:restart-numbering"] === "true"
+        ? (intAttribute(attributes["text:start-value"]) ?? 1)
+        : undefined;
+    return this.headings.next(level, this.styles.outline, restart);
   }
 
   /**
@@ -2711,7 +3051,11 @@ class OdtReader implements XmlHandler {
         if (this.styleHides(name, attributes)) {
           this.annexes.hidden++;
           this.skip = 1;
+          return;
         }
+        this.scripts.push(
+          odfSpanScript(this.styles, attributes, this.scripts.at(-1)),
+        );
         return;
       case "text:h":
       case "text:p": {
@@ -2735,29 +3079,39 @@ class OdtReader implements XmlHandler {
             : 0;
         const list = this.lists.at(-1);
         let shape: Paragraph["list"] = null;
-        if (list && heading === 0) {
-          const ordered =
-            this.styles.list.get(list.style)?.get(list.level + 1) ?? false;
-          shape = { level: list.level, ordered, continuation: list.started };
+        let label: string | null = null;
+        if (list) {
+          if (!list.started) label = this.listLabel(list);
+          if (heading === 0)
+            shape = { level: list.level, label, continuation: list.started };
           list.started = true;
-        }
+        } else if (heading > 0) label = this.headingLabel(attributes);
         const after = new Collector();
         this.paragraphs.push({
           text: "",
           heading,
           list: shape,
+          label,
           after,
           sink: this.sink,
         });
+        // Le texte d'une note, d'un commentaire ou d'un cadre ouvert dans un exposant n'en est pas un.
+        this.scripts.push(null);
         this.sinks.push(after);
         return;
       }
       case "text:list": {
         const outer = this.lists.at(-1);
+        const style =
+          attributes["text:style-name"] ??
+          outer?.itemStyle ??
+          outer?.style ??
+          "";
         this.lists.push({
-          style: attributes["text:style-name"] ?? outer?.style ?? "",
+          style,
           level: outer ? Math.min(outer.level + 1, 9) : 0,
           started: false,
+          counters: outer?.counters ?? this.countersOf(style, attributes),
         });
         return;
       }
@@ -2765,7 +3119,11 @@ class OdtReader implements XmlHandler {
       case "text:list-header": {
         const list = this.lists.at(-1);
         // Un en-tête de liste n'a pas de puce : ses paragraphes sont des suites.
-        if (list) list.started = name === "text:list-header";
+        if (list) {
+          list.started = name === "text:list-header";
+          list.itemStyle = attributes["text:style-override"];
+          list.restart = intAttribute(attributes["text:start-value"]);
+        }
         return;
       }
       case "text:s": {
@@ -2890,8 +3248,12 @@ class OdtReader implements XmlHandler {
       state.paragraph += "\t";
   }
 
-  text(text: string): void {
+  text(raw: string): void {
     if (this.skip > 0 || this.styleSection) return;
+    // L'auteur et la date d'un commentaire ne sont pas dans le passage qui le porte.
+    const text = this.annotation?.field
+      ? raw
+      : scripted(raw, this.scripts.at(-1) ?? undefined);
     const state = this.region;
     if (state) {
       if (state.info > 0) {
@@ -2947,6 +3309,7 @@ class OdtReader implements XmlHandler {
     switch (name) {
       case "text:h":
       case "text:p": {
+        this.scripts.pop();
         const paragraph = this.paragraphs.pop();
         this.sinks.pop();
         if (!paragraph) return;
@@ -2958,6 +3321,10 @@ class OdtReader implements XmlHandler {
       }
       case "text:list":
         this.lists.pop();
+        return;
+      case "text:span":
+      case "text:a":
+        this.scripts.pop();
         return;
       case "text:note-body":
         if (this.notes.length > 0) this.sinks.pop();
@@ -3688,6 +4055,10 @@ function decodeXstring(text: string): string {
   });
 }
 
+/** #2198 : l'exposant d'un passage d'Excel. Une suite `_xHHHH_` n'est pas un nombre. */
+const xlsxScripted = (text: string, script: Script | null): string =>
+  text.includes("_x") ? text : scripted(text, script ?? undefined);
+
 /** Le texte des éléments `x:t` d'une partie, hors lecture phonétique (`x:rPh`), par élément `item`. */
 function richTexts(bytes: Uint8Array | null, item: string): string[] {
   const texts: string[] = [];
@@ -3695,9 +4066,11 @@ function richTexts(bytes: Uint8Array | null, item: string): string[] {
   let current: string[] | null = null;
   let inText = false;
   let phonetic = 0;
+  let script: Script | null = null;
   parseXml(bytes, {
-    open(name) {
+    open(name, attributes) {
       if (name === item) current = [];
+      else if (name === "x:vertAlign") script = wordScript(attributes.val);
       else if (name === "x:rPh") phonetic++;
       else if (name === "x:t" && phonetic === 0) inText = true;
     },
@@ -3706,10 +4079,11 @@ function richTexts(bytes: Uint8Array | null, item: string): string[] {
         texts.push(decodeXstring(current.join("")));
         current = null;
       } else if (name === "x:rPh") phonetic--;
+      else if (name === "x:r") script = null;
       else if (name === "x:t") inText = false;
     },
     text(text) {
-      if (inText && current !== null) current.push(text);
+      if (inText && current !== null) current.push(xlsxScripted(text, script));
     },
   });
   return texts;
@@ -3821,6 +4195,8 @@ class XlsxSheetReader implements XmlHandler {
   private readonly hiddenColumns = new ColumnFlags();
   private cell: XlsxCell | null = null;
   private capture: string[] | null = null;
+  /** #2198 : l'exposant du passage en cours d'un texte écrit dans la cellule. */
+  private script: Script | null = null;
   private phonetic = 0;
   private readonly shared = new Map<string, { formula: string; at: string }>();
   readonly merges: string[] = [];
@@ -3900,6 +4276,9 @@ class XlsxSheetReader implements XmlHandler {
       case "x:is":
         if (this.cell) this.cell.inline = [];
         return;
+      case "x:vertAlign":
+        this.script = wordScript(attributes.val);
+        return;
       case "x:rPh":
         this.phonetic++;
         return;
@@ -3927,6 +4306,9 @@ class XlsxSheetReader implements XmlHandler {
       case "x:t":
         this.capture = null;
         return;
+      case "x:r":
+        this.script = null;
+        return;
       case "x:rPh":
         this.phonetic--;
         return;
@@ -3939,7 +4321,11 @@ class XlsxSheetReader implements XmlHandler {
   }
 
   text(text: string): void {
-    this.capture?.push(text);
+    this.capture?.push(
+      this.capture === this.cell?.inline
+        ? xlsxScripted(text, this.script)
+        : text,
+    );
   }
 
   private hidden(column: number): boolean {
@@ -4396,6 +4782,8 @@ class OdsReader implements XmlHandler {
   private cellAttributes: Attributes | null = null;
   private paragraphs: string[] = [];
   private paragraph: string[] | null = null;
+  /** #2198 : l'exposant de chaque `text:span` ouvert. */
+  private readonly scripts: (Script | null | undefined)[] = [];
   private skip = 0;
   private annotation: {
     author: string[];
@@ -4488,7 +4876,10 @@ class OdsReader implements XmlHandler {
         if (odfStyleHides(this.styles, name, attributes)) {
           this.hiddenText++;
           this.skip = 1;
-        }
+        } else
+          this.scripts.push(
+            odfSpanScript(this.styles, attributes, this.scripts.at(-1)),
+          );
         return;
       case "table:table-column": {
         const repeat = Math.min(
@@ -4599,6 +4990,10 @@ class OdsReader implements XmlHandler {
         if (this.paragraph) this.paragraphs.push(this.paragraph.join(""));
         this.paragraph = null;
         return;
+      case "text:span":
+      case "text:a":
+        this.scripts.pop();
+        return;
       case "table:table-cell":
       case "table:covered-table-cell":
         this.finishCell();
@@ -4618,7 +5013,7 @@ class OdsReader implements XmlHandler {
       else this.annotation.text.push(text);
       return;
     }
-    this.paragraph?.push(text);
+    this.paragraph?.push(scripted(text, this.scripts.at(-1) ?? undefined));
   }
 
   private recordMerge(attributes: Attributes): void {
@@ -4966,9 +5361,14 @@ class SlideReader implements XmlHandler {
     | (Paragraph & {
         level: number;
         bullet: "none" | "char" | "number" | null;
+        /** #2198 : le format du numéro (`a:buAutoNum`), et son départ. */
+        number?: { type: string; start: number };
       })
     | null = null;
   private inText = false;
+  /** #2198 : l'exposant du passage, et le numéro en cours de chaque niveau de la zone de texte. */
+  private script: Script | undefined;
+  private numbers: ({ key: string; value: number } | undefined)[] = [];
   private readonly sinks: Sink[];
   private readonly tables: Table[] = [];
   private readonly cells: Collector[] = [];
@@ -5081,8 +5481,23 @@ class SlideReader implements XmlHandler {
         if (this.paragraph) this.paragraph.bullet = "char";
         return;
       case "a:buAutoNum":
-        if (this.paragraph) this.paragraph.bullet = "number";
+        if (this.paragraph) {
+          this.paragraph.bullet = "number";
+          this.paragraph.number = {
+            type: attributes.type ?? "",
+            start: intAttribute(attributes.startAt) ?? 1,
+          };
+        }
         return;
+      case "p:txBody":
+      case "a:txBody":
+        this.numbers = [];
+        return;
+      case "a:rPr": {
+        const baseline = Number.parseFloat(attributes.baseline ?? "0");
+        this.script = baseline > 0 ? "super" : baseline < 0 ? "sub" : undefined;
+        return;
+      }
       case "a:t":
         this.inText = true;
         return;
@@ -5096,7 +5511,29 @@ class SlideReader implements XmlHandler {
 
   text(text: string): void {
     if (this.skip > 0 || this.closedAt > 0 || !this.inText) return;
-    if (this.paragraph) this.paragraph.text += text;
+    if (this.paragraph) this.paragraph.text += scripted(text, this.script);
+  }
+
+  /**
+   * #2198 : le numéro d'un paragraphe, ou null. PowerPoint n'écrit que son format : le compte repart
+   * dès qu'un paragraphe du même niveau, ou d'un niveau supérieur, n'est pas de la même liste. Un
+   * paragraphe vide n'a pas de numéro et ne compte pas.
+   */
+  private numberLabel(
+    paragraph: NonNullable<SlideReader["paragraph"]>,
+  ): string | null {
+    if (paragraph.text.trim() === "") return null;
+    const { level, bullet, number } = paragraph;
+    this.numbers.length = Math.min(this.numbers.length, level + 1);
+    if (bullet !== "number" || !number) {
+      this.numbers.length = Math.min(this.numbers.length, level);
+      return null;
+    }
+    const key = `${number.type}/${number.start}`;
+    const last = this.numbers[level];
+    const value = last?.key === key ? last.value + 1 : number.start;
+    this.numbers[level] = { key, value };
+    return slideNumber(value, number.type);
   }
 
   close(name: string): void {
@@ -5119,6 +5556,12 @@ class SlideReader implements XmlHandler {
       case "a:t":
         this.inText = false;
         return;
+      // Un saut de ligne et un champ ont aussi leurs propriétés (`a:rPr`).
+      case "a:r":
+      case "a:br":
+      case "a:fld":
+        this.script = undefined;
+        return;
       case "a:p": {
         const paragraph = this.paragraph;
         this.paragraph = null;
@@ -5132,10 +5575,12 @@ class SlideReader implements XmlHandler {
             this.cells.length === 0 &&
             placeholder !== null &&
             BULLETED_PLACEHOLDERS.has(placeholder));
-        if (bulleted && paragraph.heading === 0)
+        const label = this.numberLabel(paragraph);
+        if (paragraph.heading > 0) paragraph.label = label;
+        else if (bulleted)
           paragraph.list = {
             level: paragraph.level,
-            ordered: paragraph.bullet === "number",
+            label,
             continuation: false,
           };
         finishParagraph(paragraph);
@@ -5162,6 +5607,23 @@ class SlideReader implements XmlHandler {
         return;
     }
   }
+}
+
+/** #2198 : un numéro de PowerPoint, d'après son format : `alphaLcParenR`, « a) ». */
+function slideNumber(value: number, type: string): string {
+  const format = type.startsWith("alphaLc")
+    ? "lowerLetter"
+    : type.startsWith("alphaUc")
+      ? "upperLetter"
+      : type.startsWith("romanLc")
+        ? "lowerRoman"
+        : type.startsWith("romanUc")
+          ? "upperRoman"
+          : "decimal";
+  const number = formatNumber(value, format);
+  if (type.endsWith("ParenBoth")) return `(${number})`;
+  if (type.endsWith("ParenR")) return `${number})`;
+  return type.endsWith("Plain") ? number : `${number}.`;
 }
 
 /**

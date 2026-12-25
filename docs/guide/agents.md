@@ -772,6 +772,17 @@ ordinaire y reste une espace (#1660). D'où ses limites :
 Si la réponse du collègue IA mélange deux cases, joignez la version d'origine (un document Word,
 OpenDocument ou un tableur exporté en CSV), ou recopiez le tableau dans votre message.
 
+**Un exposant ou un indice** se lit distinct du nombre qu'il suit (#2219) : « 10⁶ euros » et non « 106
+euros », « 100 m² », « CO₂ », et « 2027³ » pour un appel de note collé à une date. Rien ne
+dit au collègue IA si « 1 250² » est un appel de note ou un carré : il lit ce que la page montre, et la
+note plus bas. « 1er », « 2e » et « n° » se lisent tels quels. Les centimes montés d'un
+prix aussi (« 9,99 € »), mais un appel de note de deux chiffres juste après « 2027, » ou « 2027. » leur ressemble :
+il se lit « 2027,12 ». Un PDF ne dit pas
+qu'un chiffre est un exposant : le serveur le reconnaît à son corps plus petit, à sa hauteur, et à ce
+qu'il touche le texte. Un chiffre posé autrement (écarté du nombre, ou de la même taille que lui) se lit
+encore comme un chiffre ordinaire : vérifiez un montant ou une surface dans le document. Le texte que
+l'OCR tire d'un PDF scanné n'est pas concerné, ni une formule dessinée comme une image.
+
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
 PDF ») : son contenu ne commence pas par l'en-tête d'un PDF.
@@ -794,6 +805,13 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
   cellule couverte par une fusion porte « (fusionnée avec la cellule au-dessus) » ou « (fusionnée
   avec la cellule de gauche) » : le collègue IA ne la prend pas pour une cellule vide, et trouve la
   valeur dans la première cellule de la fusion (#1475) ;
+- **les numéros automatiques, tels que le logiciel les affiche** (#2198) : « Article 2 », « 2.1 »,
+  « a) », dans une liste comme dans un titre. Un renvoi du texte (« voir l'article 2.1 a) ») mène donc au
+  bon passage. Un numéro en toutes lettres (« Premier ») ou ordinal (« 1er ») se lit en chiffres ;
+- **un exposant ou un indice, distinct du nombre qu'il suit** (#2198) : « 10⁶ euros », « 100 m² »,
+  « CO₂ », ou « x^(1,5) » quand l'écriture en exposant ne sait pas le rendre. Des lettres seules restent
+  telles quelles (« 1er », « Mme »). Il en va de même d'un classeur, dans un texte mis en forme, et d'une
+  présentation, et d'un PDF (voir « Joindre un PDF ») ;
 - **les commentaires et les modifications suivies, dits comme tels et jamais mêlés au texte** : le
   texte porte une marque (`[commentaire 1]`, `[modification 2]`) à l'endroit concerné, et la liste
   suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). Le texte lu ne

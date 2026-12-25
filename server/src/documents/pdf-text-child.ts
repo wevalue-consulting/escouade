@@ -51,6 +51,7 @@
  *  - aucune adresse (`url`, `cMapUrl`, `standardFontDataUrl`, `wasmUrl`) : rien à aller chercher.
  */
 
+import { type Script, scripted } from "./numerotation";
 import { closeTheNetwork, silenceTheConsole } from "./pdf-child-sandbox";
 
 type Limits = { maxPages: number; maxCharacters: number };
@@ -167,16 +168,71 @@ function isCaseGap(
 }
 
 /**
+ * Escouade (#2219) : un exposant ou un indice, collé au nombre qu'il suit. Un PDF ne le dit pas : il
+ * écrit un petit texte, plus haut ou plus bas. LibreOffice, Word, LaTeX et les navigateurs le font aux
+ * deux tiers ou aux cinq sixièmes du corps, monté d'un tiers, ou descendu d'un sixième. Le
+ * corps et la hauteur se demandent ensemble : des petites capitales ou des centimes en petit corps
+ * restent sur la ligne, et le texte qui suit une lettrine est bien plus petit qu'elle.
+ */
+const SCRIPT_MIN_SIZE = 0.45;
+const SCRIPT_MAX_SIZE = 0.9;
+const SCRIPT_MIN_GAP = -0.5;
+const RAISED = { from: 0.2, to: 0.75 };
+const LOWERED = { from: 0.08, to: 0.4 };
+
+/**
+ * `base` : le dernier morceau de la ligne qui n'est ni un exposant ni un indice, auquel `part` se
+ * mesure ; `before` : le morceau d'avant (le signe de « 10⁻⁶ », pour le chiffre), qui le
+ * touche si pdf.js n'a pas mis de blanc entre eux. Une mesure qui ne se fait pas (`NaN`) ne donne rien.
+ */
+function scriptOf(
+  part: Piece,
+  before: Piece | undefined,
+  base: Piece | undefined,
+): Script | undefined {
+  if (!before || !base || isBlank(before)) return undefined;
+  // Un morceau qui repart en arrière ouvre une autre ligne, même serrée au point que pdf.js les joigne.
+  if (!(gapInFontSizes(before, part) >= SCRIPT_MIN_GAP)) return undefined;
+  const [a, b, c, d, x, y] = base.transform;
+  const [, , ownC, ownD, ownX, ownY] = part.transform;
+  const ratio = Math.hypot(ownC, ownD) / Math.hypot(c, d);
+  if (!(ratio >= SCRIPT_MIN_SIZE && ratio <= SCRIPT_MAX_SIZE)) return undefined;
+  // L'écart à la ligne de base (`a`, `b`), en hauteurs de lettre. Pas sur `c`, `d` : une italique que le
+  // logiciel fait en penchant les lettres les penche, sans pencher la ligne.
+  const rise = ((ownY - y) * a - (ownX - x) * b) / (a * d - b * c);
+  if (rise >= RAISED.from && rise <= RAISED.to) return "super";
+  return -rise >= LOWERED.from && -rise <= LOWERED.to ? "sub" : undefined;
+}
+
+/**
+ * Les centimes d'un prix, souvent montés eux aussi : « 9,99 € » reste un prix, et ne devient pas
+ * « 9,⁹⁹ € ». Deux chiffres juste, après un nombre et sa virgule (ou « € »), ou avec elle : un appel de
+ * note après une date (« 2027³ ») ou un montant (« 1 250 €¹² », avec son espace) n'en est pas.
+ */
+function isCents(before: string, raised: string): boolean {
+  return (
+    (/\d[.,€]$/.test(before) && /^\d\d(?:\s?€)?$/.test(raised.trim())) ||
+    (/\d$/.test(before) && /^[.,€]\d\d(?:\s?€)?$/.test(raised.trim()))
+  );
+}
+
+/**
  * Le texte d'une page, une ligne par fin de ligne que pdf.js a repérée. Escouade (#1592) : deux
  * morceaux d'une ligne séparés d'un blanc large (une case d'un tableau et la suivante, deux
- * colonnes) le sont d'une tabulation, plus d'une espace comme deux mots.
+ * colonnes) le sont d'une tabulation, plus d'une espace comme deux mots. Escouade (#2219) : un exposant
+ * ou un indice s'écrit comme dans un document Word (`numerotation.ts`) : « 10⁶ », et non « 106 ».
  */
 function pageText(items: readonly unknown[]): string {
   const parts = items.map(piece).filter((part) => part !== null);
   let text = "";
+  let base: Piece | undefined;
   parts.forEach((part, at) => {
-    text += isCaseGap(part, parts[at - 1], parts[at + 1]) ? "\t" : part.str;
+    const script = scriptOf(part, parts[at - 1], base);
+    text += isCaseGap(part, parts[at - 1], parts[at + 1])
+      ? "\t"
+      : scripted(part.str, isCents(text, part.str) ? undefined : script);
     if (part.hasEOL) text += "\n";
+    if (!script && !isBlank(part)) base = part;
   });
   return text.trim();
 }

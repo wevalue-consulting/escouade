@@ -253,7 +253,7 @@ describe("LibreOffice : un .odt et un .ods enregistrés par Writer et Calc (#140
         "## Décisions",
         "- Le guichet numérique ouvre à l'automne 2027.\n- Le délai d'instruction passe de [modification 1][modification 2] à quinze jours.",
         "## Prochaines étapes",
-        "1. Rédiger le cahier des charges.\n1. Consulter les services instructeurs.",
+        "1. Rédiger le cahier des charges.\n2. Consulter les services instructeurs.",
         [
           `| Budget révisé (montants fictifs) | ${FUSION_GAUCHE} | ${FUSION_GAUCHE} |`,
           "| --- | --- | --- |",
@@ -479,8 +479,8 @@ describe("Word et Excel : un .docx et un .xlsx enregistrés par Word et Excel 16
         "## Étapes",
         [
           "1. Cadrage avec les services instructeurs, avant le 31 janvier 2027.",
-          "1. [commentaire 1]Marché de développement, notifié au printemps 2027.",
-          "1. Mise en service du guichet, à l'automne 2027.",
+          "2. [commentaire 1]Marché de développement, notifié au printemps 2027.",
+          "3. Mise en service du guichet, à l'automne 2027.",
         ].join("\n"),
         "## Budget prévisionnel",
         [
