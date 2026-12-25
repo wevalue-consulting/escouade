@@ -189,7 +189,7 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
       "Le compte « exécutions » de cette section inclut donc des tours admis qui n'ont pas atteint le modèle",
     );
     expect(liste).toContain(
-      "Un tour refusé avant (collègue IA en pause, capacité « Use Bots » retirée, budget de jetons atteint) n'en laisse aucune.",
+      "Un tour refusé avant (collègue IA en pause, autorisation « Utiliser les collègues IA » retirée, budget de jetons atteint) n'en laisse aucune.",
     );
     expect(liste).toContain(
       "est compté hors liste et inscrit au registre si la page se ferme avant, même quand son modèle est dans la liste.",
