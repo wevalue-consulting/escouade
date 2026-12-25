@@ -56,9 +56,9 @@ describe("#2220 · un total faux est vu", () => {
   test("colonne par colonne, sans toucher à celle qui est juste", () => {
     expect(
       dits(
-        "| Service | 2025 | 2026 |\n|---|---|---|\n| Culture | 10 | 20 |\n| Sport | -5 | 30 |\n| Total | 5 | 60 |",
+        "| Service | 2025 | 2026 |\n|---|---|---|\n| Culture | 10 € | 20 € |\n| Sport | -5 € | 30 € |\n| Total | 5 € | 60 € |",
       ),
-    ).toEqual([["60", "2026", 50]]);
+    ).toEqual([["60 €", "2026", 50]]);
   });
 
   test("une colonne d'euros dont l'unité n'est que dans l'en-tête", () => {
@@ -76,6 +76,14 @@ describe("#2220 · un total faux est vu", () => {
       ),
     ).toEqual([["250 €", "Montant", 150]]);
   });
+});
+
+test("#2220 · une ligne Total et une phrase fausses ne font qu'une note, et le total juste d'à côté n'en fait pas", () => {
+  expect(
+    dits(
+      `${table(["| A | 100 € |", "| B | 200 € |", "| Total | 400 € |"])}\n\nTotal : 400 €.`,
+    ),
+  ).toEqual([["400 €", "Montant", 300]]);
 });
 
 describe("#2220 · au moindre doute, rien", () => {
@@ -170,7 +178,7 @@ describe("#2220 · au moindre doute, rien", () => {
     ],
     [
       "deux totaux différents dans le texte",
-      `${DEMANDES}\n\nTotal demandé : 9 000 €. Total accordé : 7 000 €.`,
+      `${DEMANDES}\n\nTotal : 9 000 €. Au total : 7 000 €.`,
     ],
     [
       "un extrait du tableau",
@@ -197,6 +205,189 @@ describe("#2220 · au moindre doute, rien", () => {
       `${DEMANDES}\n\nLa somme de 9 000 € est totalement versée.`,
     ],
   ];
+  // Revue de la PR 2225 : des réponses justes et courantes.
+  test.each([
+    "Le club nautique représente 3 400 € du total.",
+    "Le total est d'environ 5 000 €.",
+    "Total : environ 5 000 €.",
+    "Total accordé l'an dernier : 4 000 €.",
+    "Total TTC : 6 480 €.",
+    "Total : 64 800 € par an.",
+    "Total : 9 000 € pour 2025.",
+    "Le budget total de la ville est de 100 000 €.",
+    "Le total hors ludothèque est de 4 600 €.",
+    "Le total ne dépasse pas 9 000 €.",
+    "Total après remise : 5 000 €.",
+    "La somme de 9 000 € est totalement versée.",
+    "Le total passerait à 9 000 € avec la suite.",
+    "Total : 9 000 €, et non 5 400 €.",
+  ])("la phrase « %s »", (phrase) => {
+    expect(totauxFaux(`${DEMANDES}\n\n${phrase}`)).toEqual([]);
+  });
+
+  test.each(["Montant HT", "Montant mensuel"])(
+    "un total tout court sous une colonne « %s »",
+    (titre) => {
+      const lignes = table(
+        ["| A | 10 € |", "| B | 25 € |"],
+        `| P | ${titre} |`,
+      );
+      expect(totauxFaux(`${lignes}\n\nTotal : 420 €.`)).toEqual([]);
+      const mot = titre.split(" ")[1];
+      expect(dits(`${lignes}\n\nTotal ${mot} : 420 €.`)).toEqual([
+        ["420 €", titre, 35],
+      ]);
+    },
+  );
+
+  test.each([
+    "Prix",
+    "PU",
+    "P.U.",
+    "Tarif",
+    "Cumul",
+    "Solde",
+    "Plafond",
+    "Coût par habitant",
+    "€/m²",
+  ])("la colonne « %s » ne s'additionne pas", (titre) => {
+    expect(
+      totauxFaux(
+        table(
+          ["| A | 100 € |", "| B | 250 € |", "| Total | 900 € |"],
+          `| Poste | ${titre} |`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("à côté d'une quantité, seule une colonne de montants se juge", () => {
+    const devis = (titre: string) =>
+      `| Article | Quantité | ${titre} |\n|---|---|---|\n| Chaise | 10 | 40 € |\n| Table | 2 | 150 € |\n| Total | 12 | 700 € |`;
+    expect(totauxFaux(devis("Coût"))).toEqual([]);
+    expect(dits(devis("Montant"))).toEqual([["700 €", "Montant", 190]]);
+  });
+
+  test.each([
+    [
+      "des effectifs",
+      "| Service | Effectif |",
+      ["| A | 3 |", "| B | 4 |", "| Total | 8 |"],
+    ],
+    [
+      "des années",
+      "| Projet | Année |",
+      ["| A | 2025 |", "| B | 2026 |", "| Total | 2 |"],
+    ],
+    [
+      "des dates",
+      "| Projet | Date |",
+      ["| A | 12 janvier |", "| B | 15 janvier |", "| Total | 2 |"],
+    ],
+    [
+      "des milliers dits par l'en-tête",
+      "| Poste | Montant (k€) |",
+      ["| A | 10 |", "| B | 20 |", "| Total | 40 |"],
+    ],
+    [
+      "une unité du total autre que celle des lignes",
+      "| Poste | Montant |",
+      ["| A | 1 000 € |", "| B | 2 000 € |", "| Total | 3 k€ |"],
+    ],
+    [
+      "une ligne plus courte que l'en-tête",
+      "| Poste | Montant |",
+      ["| A | 10 € |", "| B |", "| C | 5 € |", "| Total | 90 € |"],
+    ],
+    [
+      "des rubriques en gras",
+      "| Poste | Montant |",
+      [
+        "| **Personnel** | 350 € |",
+        "| Titulaires | 200 € |",
+        "| Vacataires | 100 € |",
+        "| Total | 350 € |",
+      ],
+    ],
+    [
+      "des rubriques sans gras",
+      "| Poste | Montant |",
+      [
+        "| Personnel | 300 € |",
+        "| Titulaires | 200 € |",
+        "| Vacataires | 100 € |",
+        "| Achats | 50 € |",
+        "| Total | 350 € |",
+      ],
+    ],
+    [
+      "une rubrique sous ses lignes",
+      "| Poste | Montant |",
+      [
+        "| Titulaires | 200 € |",
+        "| Vacataires | 100 € |",
+        "| Personnel | 300 € |",
+        "| Total | 300 € |",
+      ],
+    ],
+    [
+      "un retrait",
+      "| Poste | Montant |",
+      ["| A | 350 € |", "| &nbsp;a | 200 € |", "| Total | 350 € |"],
+    ],
+    [
+      "une numérotation à niveaux",
+      "| Poste | Montant |",
+      ["| 1 A | 350 € |", "| 1.1 a | 200 € |", "| Total | 350 € |"],
+    ],
+    [
+      "recettes et dépenses",
+      "| Poste | Montant |",
+      ["| Recettes | 900 € |", "| Dépenses | 700 € |", "| Total | 250 € |"],
+    ],
+    [
+      "une remise",
+      "| Poste | Montant |",
+      [
+        "| Salle | 900 € |",
+        "| Son | 70 € |",
+        "| Remise | 100 € |",
+        "| Total | 860 € |",
+      ],
+    ],
+    [
+      "une ligne retranchée sans le dire",
+      "| Poste | Montant |",
+      [
+        "| Salle | 900 € |",
+        "| Son | 70 € |",
+        "| Geste commercial | 100 € |",
+        "| Total | 870 € |",
+      ],
+    ],
+    [
+      "un total TTC en dernière ligne",
+      "| Poste | Montant |",
+      ["| Salle | 900 € |", "| Son | 70 € |", "| Total TTC | 1 164 € |"],
+    ],
+  ] as const)("%s", (_cas, entete, lignes) => {
+    expect(totauxFaux(table([...lignes], entete))).toEqual([]);
+  });
+
+  test("un second tableau, même s'il ne se juge pas, et une colonne en milliers font taire la phrase", () => {
+    const autre = "| Étape | Durée |\n|---|---|\n| Lecture | 2 h |";
+    expect(totauxFaux(`${DEMANDES}\n\n${autre}\n\nTotal : 90 000 €.`)).toEqual(
+      [],
+    );
+    const milliers = table(["| A | 10 k€ |", "| B | 25 k€ |"]);
+    expect(totauxFaux(`${milliers}\n\nTotal : 36 000 €.`)).toEqual([]);
+  });
+
+  test("une seule cellule illisible fait taire sa colonne", () => {
+    const lignes = ["| A | 1.200 € |", "| B | 5 € |", "| C | 9 € |"];
+    expect(totauxFaux(table([...lignes, "| Total | 90 € |"]))).toEqual([]);
+  });
+
   test.each(muets)("%s", (_cas, texte) => {
     expect(totauxFaux(texte)).toEqual([]);
   });

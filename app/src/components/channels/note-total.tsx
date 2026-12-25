@@ -25,8 +25,9 @@ export function NoteTotal({ text }: { text: string }) {
   if (faux.length === 0) return null;
   return (
     <div className="select-none pt-2 text-sm text-foreground">
-      {faux.map((total) => (
-        <p key={`${total.colonne} ${total.ecrit}`}>
+      {faux.map((total, rang) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: la liste se recalcule d'un bloc avec le texte.
+        <p key={rang}>
           {t(
             `Total à vérifier : la réponse écrit ${total.ecrit}, mais les lignes de la colonne « ${total.colonne} » font ${sommeLisible(total)}.`,
             `Check this total: the answer says ${total.ecrit}, but the rows of the “${total.colonne}” column add up to ${sommeLisible(total)}.`,
