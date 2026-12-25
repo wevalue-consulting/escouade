@@ -196,6 +196,8 @@ export function DecisionCard({
   // ou un volet qui s'est ouvert tout seul. Ses touches restent alors celles de la page, même si une
   // carte plus récente prend les raccourcis.
   const amenee = useRef(false);
+  // Amené par un numéro tapé dans la page, et non par un volet ou un lecteur d'écran.
+  const parNumero = useRef(false);
   // Le dernier geste qui déplace le focus : Tab, flèche, Échap, un bouton actionné, la souris.
   const dernierGeste = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
@@ -242,14 +244,17 @@ export function DecisionCard({
         localChoice.current = undefined;
         setPicked(undefined);
       }
-      // L'espace d'une phrase cocherait la réponse qui a reçu le focus, même après une pause.
+      // L'espace d'une phrase cocherait la réponse qui a reçu le focus. Après un numéro, il ne coche
+      // jamais. Sinon il coche après une pause : un lecteur d'écran pose le focus sans aucune touche.
       if (
         event.key === " " &&
         amenee.current &&
         event.target instanceof HTMLInputElement &&
         event.target.type === "radio"
-      )
-        event.preventDefault();
+      ) {
+        if (parNumero.current || !calme.current) event.preventDefault();
+        else enAttente.current = true;
+      }
     };
     const surLaCarte = (cible: EventTarget | null) =>
       cible instanceof Node && (card.current?.contains(cible) ?? false);
@@ -259,9 +264,11 @@ export function DecisionCard({
     };
     const arrivee = (event: FocusEvent) => {
       if (!surLaCarte(event.target)) amenee.current = false;
-      else if (!surLaCarte(event.relatedTarget))
+      else if (!surLaCarte(event.relatedTarget)) {
+        parNumero.current = false;
         amenee.current =
           event.timeStamp - dernierGeste.current > SUITE_D_UN_GESTE_MS;
+      }
     };
     window.addEventListener("keydown", frappe, true);
     window.addEventListener("pointerdown", pointeur, true);
@@ -367,6 +374,7 @@ export function DecisionCard({
     amenee.current =
       value !== OTHER &&
       (card.current?.contains(document.activeElement) ?? false);
+    parNumero.current = amenee.current;
   };
 
   // Les détails et les radios d'une validation gardent leurs propres touches,

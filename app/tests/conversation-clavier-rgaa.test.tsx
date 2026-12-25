@@ -443,8 +443,43 @@ test("une carte dessinée avec le focus déjà sur elle suit la règle de la pag
   expect(envois).toEqual([]);
 });
 
+for (const choix of ["on", "off"] as const)
+  test(`raccourcis ${choix} : là où un lecteur d'écran pose le focus, Espace coche après une pause`, async () => {
+    const { envois, radio } = dessiner(choix);
+    const clavier = userEvent.setup({ document });
+    // Un lecteur d'écran donne le focus sans qu'aucune touche n'arrive à la page.
+    act(() => radio("Refuser").focus());
+    await clavier.keyboard(" ");
+    expect(radio("Refuser").checked).toBe(false);
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await clavier.keyboard(" ");
+    expect(radio("Refuser").checked).toBe(true);
+    // Une lettre à la suite : c'était une phrase.
+    await clavier.keyboard("a{Enter}");
+    expect(envois).toEqual([]);
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await clavier.keyboard(" {Enter}");
+    expect(envois).toEqual(["deny"]);
+  });
+
+test("après un numéro, un focus qui part puis revient par un lecteur d'écran laisse Espace cocher", async () => {
+  const { radio, vue } = dessiner(undefined, 1, true);
+  const fil = vue.container.querySelector<HTMLElement>(
+    '[data-slot="message-scroller-viewport"]',
+  );
+  act(() => fil?.focus());
+  attendre(CALME_AVANT_TOUCHES_MS);
+  const clavier = userEvent.setup({ document });
+  await clavier.keyboard("1a");
+  act(() => fil?.focus());
+  act(() => radio("Refuser").focus());
+  attendre(CALME_AVANT_TOUCHES_MS);
+  await clavier.keyboard(" ");
+  expect(radio("Refuser").checked).toBe(true);
+});
+
 test("un focus rendu à la carte par le geste de la personne n'attend pas", async () => {
-  for (const geste of ["{Escape}", "bouton"] as const) {
+  for (const geste of ["{Escape}", "bouton", "souris"] as const) {
     const { envois, radio, vue } = dessiner();
     const rendre = () => act(() => radio("Autoriser une fois").focus());
     const fermer = document.createElement("button");
@@ -456,7 +491,8 @@ test("un focus rendu à la carte par le geste de la personne n'attend pas", asyn
       // Tab est un geste aussi : le laisser vieillir, pour que seul le bouton compte.
       await act(() => Bun.sleep(600));
       await clavier.keyboard("{Enter}");
-    } else {
+    } else if (geste === "souris") await clavier.click(fermer);
+    else {
       await clavier.keyboard(geste);
       rendre();
     }
