@@ -182,6 +182,7 @@ import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
 import { ArrivalsLiveContext, useArrivedLive } from "./arrivals-live";
+import { NoteTotal } from "./note-total";
 import { isBrowserStep } from "./browser-activity";
 import {
   attachmentModality,
@@ -195,7 +196,6 @@ import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
-import { NoteTotal } from "./note-total";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import {
