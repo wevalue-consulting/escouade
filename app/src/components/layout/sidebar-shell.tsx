@@ -14,6 +14,7 @@ import {
   applySidebarOpen,
   parseStoredSidebarOpen,
   parseStoredSidebarWidth,
+  SIDEBAR_MAX_WIDTH,
   SIDEBAR_STORAGE_KEY,
   SIDEBAR_WIDTH_STORAGE_PREFIX,
 } from "@/lib/sidebar";
@@ -49,7 +50,7 @@ export function SidebarShell({
   className?: string;
   /** Whose width this is: each shell remembers its own, under this name. */
   name: string;
-  /** The width before anybody drags the sidebar's edge. */
+  /** The width before anybody drags the sidebar's edge, in pixels ("340px"). */
   width: string;
 }) {
   // Read before the first paint, so a shell somebody left collapsed never flashes open.
@@ -67,12 +68,14 @@ export function SidebarShell({
   const [resizing, setResizing] = useState(false);
   const resize = useMemo(
     () => ({
+      width: Number.parseFloat(width),
+      max: SIDEBAR_MAX_WIDTH,
       setWidth: (pixels: number) => setWidth(`${pixels}px`),
       commitWidth: (pixels: number) =>
         window.localStorage.setItem(widthKey, String(pixels)),
       setResizing,
     }),
-    [widthKey],
+    [width, widthKey],
   );
 
   useEffect(() => {

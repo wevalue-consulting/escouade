@@ -1,7 +1,8 @@
 import type { Message } from "@ag-ui/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useBotLook } from "@/components/agents/bot-look";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
@@ -164,6 +165,8 @@ function NewConversation({
   /** Enter or Send was pressed with nobody in To:. Said until a Bot is chosen. */
   const [askedForBot, setAskedForBot] = useState(false);
   const pickerInput = useRef<HTMLInputElement>(null);
+  const toField = useId();
+  const presented = useBotLook() === "orb";
   // Optimistic seed shown before the first channel record exists.
   const [sent, setSent] = useState<Message | null>(null);
   /*
@@ -447,7 +450,27 @@ function NewConversation({
         data-slot="conversation-header"
       >
         <SidebarToggle className="mr-1" />
-        <span className="text-sm text-muted-foreground">{t("À :", "To:")}</span>
+        {/*
+         * Escouade (#2193) : le titre de l'écran, pour qui se déplace de titre en titre. Avec un seul
+         * collègue IA choisi, c'est celui de sa présentation, quand elle est dessinée (`useBotLook`), comme
+         * dans la conversation qui suit.
+         *
+         * `aria-live="off"` n'annonce rien. Base UI cache aux lecteurs d'écran tout ce qui entoure une
+         * liste ouverte, sauf ce qui porte `aria-live` (`markOthers`). La liste est ouverte dès l'arrivée :
+         * sans lui, l'écran n'avait plus de titre, ni son champ de nom.
+         */}
+        {solo && presented ? null : (
+          <h1 aria-live="off" className="sr-only">
+            {t("Nouveau message", "New message")}
+          </h1>
+        )}
+        <label
+          aria-live="off"
+          className="mr-1 whitespace-nowrap text-sm text-muted-foreground"
+          htmlFor={toField}
+        >
+          {t("À :", "To:")}
+        </label>
         <Combobox
           disabled={destinationLocked}
           // Do not auto-open when a recipient is already chosen; the field is already answered.
@@ -478,7 +501,7 @@ function NewConversation({
         >
           <ComboboxChips
             ref={anchor}
-            className="flex-1 border-none bg-transparent! focus-within:ring-0 dark:bg-transparent!"
+            className="flex-1 border-none bg-transparent! focus-within:ring-2 dark:bg-transparent!"
           >
             {selected.map((profile) => (
               <ComboboxChip
@@ -494,6 +517,7 @@ function NewConversation({
               </ComboboxChip>
             ))}
             <ComboboxChipsInput
+              id={toField}
               ref={pickerInput}
               // The popup opening is not enough on its own: typing filters through this input, so
               // the caret starts here whenever the recipient question is still open. A recipient
