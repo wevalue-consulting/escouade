@@ -47,6 +47,7 @@ import {
   setPersonServicesMutationOptions,
 } from "@/lib/people/mutations";
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
+import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/people")({
@@ -407,17 +408,17 @@ function PeoplePage() {
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Cette personne est déconnectée et ne peut plus entrer. Les accès enregistrés pour ses comptes, comme la messagerie ou l'agenda, sont effacés, et ses tâches programmées sont mises en pause. Ses conversations sont conservées.",
-                "This person is signed out and can't come back in. The access saved for their accounts, such as mail or calendar, is erased, and their scheduled tasks are paused. Their conversations are kept.",
+                `Cette personne est déconnectée et ne peut plus entrer. ${PRODUCT} n'a plus accès à ses comptes, comme la messagerie ou l'agenda, et ses tâches programmées sont mises en pause. Ses conversations sont conservées.`,
+                `This person is signed out and can't come back in. ${PRODUCT} loses access to their accounts, such as mail or calendar, and their scheduled tasks are paused. Their conversations are kept.`,
               )}
+              <span className="mt-2 block text-foreground">
+                {t(
+                  "« Rétablir » la laissera entrer de nouveau, sans rien remettre en marche : il faudra reconnecter ses comptes et réactiver ses tâches.",
+                  "“Restore” lets them back in but turns nothing back on: their accounts have to be connected again, and their tasks turned back on.",
+                )}
+              </span>
             </DialogDescription>
           </DialogHeader>
-          <p>
-            {t(
-              "« Rétablir » rend l'accès, mais pas ces accès : il faudra connecter les comptes de nouveau et réactiver les tâches.",
-              "“Restore” gives access back, but not these accounts: they have to be connected again, and the tasks turned back on.",
-            )}
-          </p>
           <DialogFooter>
             <Button
               onClick={() => setRemoveOpen(false)}

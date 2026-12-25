@@ -2452,13 +2452,14 @@ le refus. Vérifiez dans l'application le résultat d'une action déjà envoyée
 Les résultats déjà transmis ne sont pas effacés.
 
 **Avant de retirer** (#2239). **Retirer** ouvre une fenêtre qui nomme la personne et dit ce qui
-s'arrête. Rien ne part avant **Retirer l'accès**. Ses comptes connectés sont alors révoqués pour de
-bon : messagerie, agenda, et chaque application qu'elle avait reliée. Ses conversations sont
-conservées.
+s'arrête. Rien ne part avant **Retirer l'accès**. Escouade cesse alors d'utiliser ses comptes
+connectés : messagerie, agenda, et chaque application qu'elle avait reliée. Leurs accès sont révoqués
+dans le coffre ; le [guide du RSSI](rssi.md) dit ce qui reste en base, et ce qu'il faut fermer chez le
+fournisseur. Ses conversations sont conservées.
 
-**Rétablir** rend l'accès, mais pas ces comptes : la personne connecte les siens de nouveau, et
-l'exploitant repose ceux qu'il avait posés pour elle. Il ne remet pas non plus les tâches programmées en marche : rien ne distingue
-celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
+**Rétablir** rend l'accès, mais pas ces comptes : la personne reconnecte les siens, et l'exploitant
+repose ceux qu'il avait posés pour elle. Les tâches programmées ne sont pas remises en marche non
+plus : rien ne distingue celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
 ligne du registre. La personne les réactive elle-même, depuis sa page des tâches programmées.
 
 Une demande de validation encore en attente au moment du retrait reste en attente : la personne

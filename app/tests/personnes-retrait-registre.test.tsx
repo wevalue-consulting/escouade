@@ -142,7 +142,7 @@ async function retirer(view: Dessin["view"], user: Dessin["user"]) {
   );
 }
 
-describe("#2239 : retirer efface les comptes connectés, rétablir ne les rend pas", () => {
+describe("#2239 : retirer révoque les comptes connectés, rétablir ne les rend pas", () => {
   test("rien ne part avant la confirmation, et la fenêtre dit ce qui ne revient pas", async () => {
     const { view, user } = draw();
     await user.click(await view.findByRole("button", { name: "Retirer" }));
@@ -150,10 +150,14 @@ describe("#2239 : retirer efface les comptes connectés, rétablir ne les rend p
     const fenetre = await view.findByRole("dialog", {
       name: "Retirer l'accès de Membre Un ?",
     });
-    expect(fenetre.textContent).toContain("accès enregistrés pour ses comptes");
-    expect(fenetre.textContent).toContain("tâches programmées");
-    expect(fenetre.textContent).toContain("conversations sont conservées");
-    expect(fenetre.textContent).toContain("mais pas ces accès");
+    // Tout est dans la description : un lecteur d'écran l'annonce avec la fenêtre.
+    const description = document.getElementById(
+      fenetre.getAttribute("aria-describedby") ?? "",
+    )?.textContent;
+    expect(description).toContain("n'a plus accès à ses comptes");
+    expect(description).toContain("tâches programmées sont mises en pause");
+    expect(description).toContain("conversations sont conservées");
+    expect(description).toContain("sans rien remettre en marche");
     expect(writes).toEqual([]);
 
     // Le geste sans suite prend le focus : une touche Entrée de trop ne retire personne.
@@ -185,6 +189,8 @@ describe("#522 : retirer une personne dont le registre a manqué une partie du r
     await waitFor(() =>
       expect(writes).toEqual([`POST /api/admin/people/${MEMBER.id}/access`]),
     );
+    // La fenêtre se ferme, réussi ou non : l'alerte est sur la page, derrière elle.
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     const said = await view.findByText(stepsNotRecorded(2));
     expect(said.getAttribute("role")).toBe("alert");
     expect(said.textContent).toContain("2 étapes");
@@ -226,6 +232,8 @@ describe("#559 : retirer une personne dont le retrait échoue en partie", () => 
       /L'accès de cette personne est retiré, mais une partie de ce qu'elle avait connecté/,
     );
     expect(failure.getAttribute("role")).toBe("alert");
+    // La fenêtre se ferme, réussi ou non : l'alerte est sur la page, derrière elle.
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     const said = await view.findByText(stepsNotRecorded(2));
     expect(said.getAttribute("role")).toBe("alert");
     expect(said.textContent).toContain("2 étapes");
