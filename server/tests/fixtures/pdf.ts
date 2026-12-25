@@ -65,7 +65,8 @@ export type FixturePage =
    * bord gauche, comme un traitement de texte écrit les cases d'un tableau ou deux colonnes : chaque
    * morceau dans son propre bloc de texte (`BT … Td … Tj ET`), les morceaux d'une ligne sur la même
    * ligne de base. Escouade (#1660) : `size`, la taille rendue du morceau en points (11 sinon), et
-   * `leading`, l'écart entre deux lignes de base (14 sinon).
+   * `leading`, l'écart entre deux lignes de base (14 sinon). Escouade (#2219) : `rise`, de combien de
+   * points le morceau est monté au-dessus de sa ligne de base (un exposant), ou descendu (un indice).
    */
   | {
       kind: "placed";
@@ -73,6 +74,7 @@ export type FixturePage =
         x: number,
         text: string,
         size?: number,
+        rise?: number,
       ])[])[];
       scale?: FixtureScale;
       leading?: number;
@@ -81,7 +83,8 @@ export type FixturePage =
    * Escouade (#1660) : des lignes faites de morceaux de tailles différentes, écrits à la suite dans
    * un même bloc de texte, chacun par un `TJ` qui l'écarte du précédent de `kern` millièmes de sa
    * propre taille, comme un traitement de texte justifie une ligne qui passe des petites capitales
-   * (ou d'un renvoi en petit corps) au corps courant.
+   * (ou d'un renvoi en petit corps) au corps courant. Escouade (#2219) : `rise`, l'élévation du
+   * morceau en points (`Ts`), comme l'écrit un logiciel qui pose un exposant ou un indice.
    */
   | {
       kind: "runs";
@@ -89,6 +92,7 @@ export type FixturePage =
         size: number,
         kern: number,
         text: string,
+        rise?: number,
       ])[])[];
     }
   /**
@@ -339,11 +343,11 @@ export function buildPdf(options: {
       const leading = page.leading ?? 14;
       const body = page.lines
         .flatMap((line, index) =>
-          line.map(([x, text, size]) =>
+          line.map(([x, text, size, rise = 0]) =>
             scaledText(
               page.scale,
               x,
-              780 - index * leading,
+              780 - index * leading + rise,
               `${literal(text)} Tj`,
               size,
             ),
@@ -357,8 +361,8 @@ export function buildPdf(options: {
           (runs, index) =>
             `BT 56 ${780 - index * 14} Td ${runs
               .map(
-                ([size, kern, text]) =>
-                  `/F1 ${size} Tf [${kern === 0 ? "" : `${-kern} `}${literal(text)}] TJ`,
+                ([size, kern, text, rise = 0]) =>
+                  `/F1 ${size} Tf ${rise} Ts [${kern === 0 ? "" : `${-kern} `}${literal(text)}] TJ`,
               )
               .join(" ")} ET`,
         )
@@ -920,6 +924,140 @@ export const pdfFixtures = {
             [
               [8.8, 0, "M. DURAND"],
               [11, 1500, "Président"],
+            ],
+          ],
+        },
+      ],
+    }),
+  /**
+   * Escouade (#2219) : des exposants et des indices, chaque morceau posé à sa place dans son propre
+   * bloc de texte (« 10 » fait 12,232 points en Helvetica 11, « 100 m » 30,572, « CO » 16,5), en 7
+   * points, montés de 3,7 points ou descendus de 1,8. Sous `scale`, la même page écrite sous une autre
+   * échelle, ou tournée.
+   */
+  scripts: (scale?: FixtureScale) =>
+    buildPdf({
+      pages: [
+        {
+          kind: "placed",
+          scale,
+          lines: [
+            [
+              [56, "10"],
+              [68.232, "6", 7, 3.7],
+              [75.18, "euros"],
+            ],
+            [
+              [56, "100 m"],
+              [86.572, "2", 7, 3.7],
+            ],
+            [
+              [56, "CO"],
+              [72.5, "2", 7, -1.8],
+            ],
+          ],
+        },
+      ],
+    }),
+  /**
+   * Escouade (#2219) : les autres formes d'un exposant, écrites à la suite dans un même bloc : le signe
+   * et le chiffre en deux morceaux de corps voisins, un appel de note, dans une phrase puis dans un
+   * tableau de montants, des ordinaux, un « n° » au « o » monté, une virgule, un petit corps à cinq
+   * sixièmes (Word) puis à la moitié (LaTeX).
+   */
+  scriptRuns: () =>
+    buildPdf({
+      pages: [
+        {
+          kind: "runs",
+          lines: [
+            [
+              [11, 0, "5.10"],
+              [7, 0, "-", 3.7],
+              [6.6, 0, "6", 3.7],
+            ],
+            [
+              [11, 0, "La loi"],
+              [7, 0, "3", 3.7],
+              [11, 0, ", le 1"],
+              [7, 0, "er", 3.7],
+              [11, 0, " mars"],
+            ],
+            [
+              [11, 0, "La 2"],
+              [7, 0, "e", 3.7],
+              [11, 0, " séance, n"],
+              [7, 0, "o", 3.7],
+              [11, 0, " 12"],
+            ],
+            [
+              [11, 0, "Budget"],
+              [7, 0, "2", 3.7],
+              [11, 3000, "1 250"],
+              [7, 0, "(3)", 3.7],
+              [11, 3000, "1 310"],
+            ],
+            [
+              [11, 0, "x"],
+              [7, 0, "1,5", 3.7],
+            ],
+            [
+              [12, 0, "10"],
+              [10, 0, "3", 4],
+              [12, 0, " et 10"],
+              [6, 0, "4", 4],
+            ],
+          ],
+        },
+      ],
+    }),
+  /**
+   * Escouade (#2219) : ce qui ressemble à un exposant sans en être un : un petit corps sur la même
+   * ligne, un petit corps à peine monté, un texte monté de même taille, un petit texte monté à plus d'une
+   * demi-taille du nombre, une lettrine de deux lignes et le nombre qui la suit, et une ligne serrée sous
+   * un nombre.
+   */
+  notScripts: () =>
+    buildPdf({
+      pages: [
+        {
+          kind: "runs",
+          lines: [
+            [
+              [11, 0, "12"],
+              [7, 0, "50"],
+            ],
+            [
+              [11, 0, "13"],
+              [7, 0, "50", 1],
+            ],
+            [
+              [11, 0, "14"],
+              [11, 0, "50", 3.7],
+            ],
+            [
+              [11, 0, "15"],
+              [7, 800, "50", 3.7],
+            ],
+          ],
+        },
+        {
+          kind: "runs",
+          lines: [
+            [
+              [30, 0, "L"],
+              [11, 0, "2 mars", 12],
+            ],
+          ],
+        },
+        {
+          kind: "placed",
+          leading: 4,
+          lines: [
+            [[56, "Total 16"]],
+            [
+              [56, "2", 7],
+              [61, "Voir l'annexe."],
             ],
           ],
         },

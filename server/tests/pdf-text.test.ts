@@ -243,6 +243,53 @@ describe("les cases d'un tableau et les colonnes (#1592)", () => {
   });
 });
 
+describe("les exposants et les indices (#2219)", () => {
+  async function lu(bytes: Uint8Array): Promise<string> {
+    const read = await extractPdfText(bytes);
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    return read.value.text;
+  }
+
+  test("« 10⁶ » ne se lit pas « 106 », quelle que soit l'échelle où le PDF l'écrit, même tourné", async () => {
+    for (const scale of [
+      undefined,
+      { in: "Tm", k: 11 },
+      { in: "cm", k: 0.75 },
+      { in: "rotation", degrees: 90 },
+      { in: "rotation", degrees: 30 },
+    ] satisfies (FixtureScale | undefined)[]) {
+      expect({ scale, lu: await lu(pdfFixtures.scripts(scale)) }).toEqual({
+        scale,
+        lu: "[Page 1 sur 1]\n10⁶ euros\n100 m²\nCO₂",
+      });
+    }
+  });
+
+  test("un exposant en deux morceaux, un appel de note, même dans un tableau de montants, une virgule ; un ordinal reste tel quel", async () => {
+    expect(await lu(pdfFixtures.scriptRuns())).toBe(
+      [
+        "[Page 1 sur 1]",
+        "5.10⁻⁶",
+        "La loi³, le 1er mars",
+        "La 2e séance, no 12",
+        "Budget²\t1 250⁽³⁾\t1 310",
+        "x^(1,5)",
+        "10³ et 10⁴",
+      ].join("\n"),
+    );
+  });
+
+  test("un petit corps sur la ligne, un texte de même taille, un texte écarté, une lettrine ou une ligne serrée sous la précédente ne sont pas des exposants", async () => {
+    expect(await lu(pdfFixtures.notScripts())).toBe(
+      [
+        "[Page 1 sur 3]\n1250\n1350\n1450\n15 50",
+        "[Page 2 sur 3]\nL2 mars",
+        "[Page 3 sur 3]\nTotal 162 Voir l'annexe.",
+      ].join("\n\n"),
+    );
+  });
+});
+
 describe("les caractères de format invisibles (#111)", () => {
   test("partent du texte, sauf le trait d'union conditionnel et les liants (ZWJ, ZWNJ)", async () => {
     // Étiquettes, forçages, isolats et marques de direction : rien n'en reste. Le trait d'union
