@@ -74,7 +74,12 @@ import {
   type HeadlessWaiting,
   OPENBOT_WAITING_METADATA,
 } from "./headless-tools";
-import { appelsDuPas, avecLePassage, ecritDepuis } from "./etape-reprise";
+import {
+  appelsDuPas,
+  avecLePassage,
+  avecLesEssais,
+  ecritDepuis,
+} from "./etape-reprise";
 import {
   maybeRunAnswerFor,
   maybeRunAnswerId,
@@ -110,6 +115,12 @@ export type TurnRunner = (input: {
     snapshot: ApprovalContinuation;
     result: { content: string; error?: string };
     messageId: string;
+    /**
+     * Escouade (#2185) : pour une reprise que l'appelant réessaie. `faits` : les messages que ses
+     * essais d'avant ont écrits. `noter` reçoit ceux de cet essai, quelle que soit sa fin : à
+     * l'appelant de les garder. Sans eux, l'essai suivant refait ce que celui-ci a fait.
+     */
+    essais?: { faits: readonly string[]; noter(ids: string[]): void };
   };
   userMessage?: Message;
   /** Durable inbound delivery id; reused by lock, runner and emitted events. */
@@ -1380,10 +1391,13 @@ export function createTurnRunner(options: {
         input = {
           ...input,
           messages,
-          forwardedProps: avecLePassage(
-            input.forwardedProps,
-            continuation.snapshot.messages,
-            messages,
+          forwardedProps: avecLesEssais(
+            avecLePassage(
+              input.forwardedProps,
+              continuation.snapshot.messages,
+              messages,
+            ),
+            continuation.essais?.faits ?? [],
           ),
         };
       }
@@ -1552,6 +1566,9 @@ export function createTurnRunner(options: {
       else await rendre();
     }
 
+    const added = agent.messages.filter((message) => !before.has(message.id));
+    continuation?.essais?.noter(added.map(({ id }) => id));
+
     // Decided and reported only now, after the lock is released, on every path.
     const outcome = settle({
       ...(failed ? { failed } : {}),
@@ -1560,7 +1577,7 @@ export function createTurnRunner(options: {
       stoppedBySomebody,
       ...(waiting ? { waiting } : {}),
       ...(coupee ? { coupee } : {}),
-      added: agent.messages.filter((message) => !before.has(message.id)),
+      added,
       fil: agent.messages,
       chunks,
       pendingInterrupts: agent.pendingInterrupts,
