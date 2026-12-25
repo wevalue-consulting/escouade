@@ -150,7 +150,7 @@ test("raccourcis coupés : depuis la carte, le numéro et Entrée répondent tou
   const { envois, radio } = dessiner("off");
   attendre(CALME_AVANT_TOUCHES_MS);
   const clavier = userEvent.setup({ document });
-  act(() => radio("Autoriser une fois").focus());
+  await allerA(clavier, radio("Autoriser une fois"));
   await clavier.keyboard("2");
   await waitFor(() => expect(radio("Refuser").checked).toBe(true));
   await clavier.keyboard("{Enter}");
@@ -195,6 +195,16 @@ test("une demande qui arrive pendant une frappe ne la prend pas pour une répons
   await clavier.keyboard("{Enter}");
   expect(envois).toEqual(["deny"]);
 });
+
+/** La personne va jusque-là avec Tab. */
+async function allerA(
+  clavier: ReturnType<typeof userEvent.setup>,
+  cible: HTMLElement,
+) {
+  for (let i = 0; i < 20 && document.activeElement !== cible; i++)
+    await clavier.tab();
+  expect(document.activeElement).toBe(cible);
+}
 
 /** Où est le focus quand la personne tape : nulle part, ou sur le fil, après un clic dans la page. */
 const ENDROITS = ["page", "fil"] as const;
@@ -390,6 +400,105 @@ for (const endroit of ENDROITS)
     expect(textes).toEqual(["ma belle phrase"]);
   });
 
+for (const choix of ["on", "off"] as const)
+  test(`raccourcis ${choix} : un volet qui s'ouvre seul et donne le focus à la carte ne change pas la règle`, async () => {
+    const { envois, radio } = dessiner(choix);
+    const clavier = userEvent.setup({ document });
+    await clavier.keyboard("bonjour");
+    // Ce que fait un volet à son ouverture, sans geste de la personne.
+    act(() => radio("Autoriser une fois").focus());
+    await clavier.keyboard("1{Enter}");
+    await clavier.keyboard(" {Enter}");
+    expect(envois).toEqual([]);
+
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await clavier.keyboard("1{Enter}");
+    expect(envois).toEqual(choix === "on" ? ["allow"] : []);
+    if (choix === "on") return;
+
+    // La personne se déplace elle-même dans la carte : elle répond.
+    await clavier.keyboard("{ArrowDown}{Enter}");
+    expect(envois).toEqual(["deny"]);
+  });
+
+test("une carte dessinée avec le focus déjà sur elle suit la règle de la page", async () => {
+  const envois: string[] = [];
+  const Volet = () => (
+    <div
+      ref={(volet) => {
+        volet?.querySelector<HTMLInputElement>("input")?.focus();
+      }}
+    >
+      <DecisionCard
+        onSubmit={(valeur) => envois.push(valeur)}
+        options={REPONSES}
+        pickFirst={false}
+        title="Créer une tâche programmée"
+      />
+    </div>
+  );
+  render(<Volet />);
+  expect(document.activeElement?.tagName).toBe("INPUT");
+  await userEvent.setup({ document }).keyboard("1{Enter}");
+  expect(envois).toEqual([]);
+});
+
+test("un focus rendu à la carte par le geste de la personne n'attend pas", async () => {
+  for (const geste of ["{Escape}", "bouton"] as const) {
+    const { envois, radio, vue } = dessiner();
+    const rendre = () => act(() => radio("Autoriser une fois").focus());
+    const fermer = document.createElement("button");
+    vue.container.prepend(fermer);
+    fermer.addEventListener("click", rendre);
+    const clavier = userEvent.setup({ document });
+    if (geste === "bouton") {
+      await allerA(clavier, fermer);
+      // Tab est un geste aussi : le laisser vieillir, pour que seul le bouton compte.
+      await act(() => Bun.sleep(600));
+      await clavier.keyboard("{Enter}");
+    } else {
+      await clavier.keyboard(geste);
+      rendre();
+    }
+    await clavier.keyboard("2{Enter}");
+    expect([geste, envois]).toEqual([geste, ["deny"]]);
+    fermer.remove();
+    cleanup();
+  }
+});
+
+test("fil : faire défiler au doigt après le numéro ne rend pas la carte à la personne", async () => {
+  const { envois, vue } = dessiner(undefined, 1, true);
+  const fil = vue.container.querySelector<HTMLElement>(
+    '[data-slot="message-scroller-viewport"]',
+  );
+  act(() => fil?.focus());
+  attendre(CALME_AVANT_TOUCHES_MS);
+  const clavier = userEvent.setup({ document });
+  await clavier.keyboard("1");
+  fil?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  await clavier.keyboard("a1{Enter}");
+  expect(envois).toEqual([]);
+});
+
+test("dans la carte, une flèche choisit et Entrée envoie, sans attente, et un numéro aussi", async () => {
+  for (const [suite, attendu] of [
+    ["{ArrowDown}", "deny"],
+    ["{ArrowDown}1", "allow"],
+  ] as const) {
+    const { envois, vue } = dessiner(undefined, 1, true);
+    act(() =>
+      vue.container
+        .querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')
+        ?.focus(),
+    );
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await userEvent.setup({ document }).keyboard(`1${suite}{Enter}`);
+    expect([suite, envois]).toEqual([suite, [attendu]]);
+    cleanup();
+  }
+});
+
 test("fil : après le numéro, Tab ou un clic rendent la carte à la personne, sans attente", async () => {
   for (const geste of ["{Tab}", "clic"] as const) {
     const { envois, vue, radio } = dessiner(undefined, 1, true);
@@ -404,8 +513,7 @@ test("fil : après le numéro, Tab ou un clic rendent la carte à la personne, s
     expect(document.activeElement).toBe(radio("Autoriser une fois"));
     if (geste === "clic") await clavier.click(radio("Autoriser une fois"));
     else {
-      await clavier.keyboard("{Tab}");
-      act(() => radio("Autoriser une fois").focus());
+      await clavier.keyboard("{Tab}{Shift>}{Tab}{/Shift}");
     }
     await clavier.keyboard("2{Enter}");
     expect([geste, envois]).toEqual([geste, ["deny"]]);
@@ -477,7 +585,7 @@ test("une demande qui prend les touches après une autre attend aussi une second
 test("depuis la carte, une réponse au clavier n'attend pas", async () => {
   const { envois, radio } = dessiner();
   const clavier = userEvent.setup({ document });
-  act(() => radio("Autoriser une fois").focus());
+  await allerA(clavier, radio("Autoriser une fois"));
   await clavier.keyboard("2{Enter}");
   expect(envois).toEqual(["deny"]);
 });
@@ -490,13 +598,15 @@ for (const choix of ["on", "off"] as const)
     if (!ancienne || !recente) throw new Error("deux cartes attendues");
     const refuser = (carte: HTMLElement) =>
       within(carte).getByRole("radio", { name: "Refuser" }) as HTMLInputElement;
-    act(() =>
-      within(ancienne)
-        .getByRole("radio", { name: "Autoriser une fois" })
-        .focus(),
+    await allerA(
+      clavier,
+      within(ancienne).getByRole("radio", { name: "Autoriser une fois" }),
     );
     await clavier.keyboard("1");
-    act(() => vue.getByRole("button", { name: "Autoriser une fois" }).focus());
+    await allerA(
+      clavier,
+      vue.getByRole("button", { name: "Autoriser une fois" }),
+    );
     await clavier.keyboard("2");
     // Actifs, le refus va à la plus récente. Coupés, la touche reste à la carte où l'on est.
     const visee = refuser(choix === "on" ? recente : ancienne);
@@ -516,7 +626,7 @@ test("la bulle d'aide dit d'aller sur la carte quand les raccourcis sont coupés
 });
 
 for (const variante of ["compact", "ample"] as const)
-  test(`la zone de message garde un nom visible (${variante})`, () => {
+  test(`la zone de message garde au survol ce que dit son texte grisé (${variante})`, () => {
     const vue = render(
       <QueryClientProvider client={new QueryClient()}>
         <Composer compact={variante === "compact"} onSubmit={() => {}} />
@@ -524,7 +634,7 @@ for (const variante of ["compact", "ample"] as const)
     );
     expect(
       vue.getByRole("textbox", { name: "Message" }).getAttribute("title"),
-    ).toBe("Message");
+    ).toBe("Confiez une tâche ou posez une question");
   });
 
 test("la zone de message montre son focus par un contour, gardé en couleurs forcées", () => {

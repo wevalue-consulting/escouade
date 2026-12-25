@@ -110,3 +110,21 @@ test("closing narrow details invokes the owner and unmounts detail work", async 
   view.rerender(<DetailPanel {...props} open={false} />);
   await waitFor(() => expect(view.queryByText("Browser preview")).toBeNull());
 });
+
+test("#2191 : le volet étroit prend le focus lui-même, pas la première réponse de la demande qu'il répète", async () => {
+  const view = render(
+    <DetailPanel
+      detail={<p>Browser preview</p>}
+      onClose={() => {}}
+      open
+      title="Computer"
+      waiting={<input aria-label="Allow once" type="radio" />}
+    >
+      <p>Chat</p>
+    </DetailPanel>,
+  );
+  await resize(view.container, 560);
+  const volet = await view.findByRole("dialog", { name: "Computer" });
+  expect(view.getByRole("radio", { name: "Allow once" })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(volet));
+});

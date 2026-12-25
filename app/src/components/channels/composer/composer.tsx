@@ -521,11 +521,6 @@ export function Composer({
   const resumeEditing = useRef(false);
   const editorFrame = useCallback((frame: HTMLDivElement) => {
     if (resumeEditing.current) promptAreaRef.current?.focus();
-    // Escouade (#2191) : le nom du champ se voit encore une fois le texte grisé parti (RGAA 11.1).
-    // PromptArea ne prend pas de `title`.
-    frame
-      .querySelector('[role="textbox"]')
-      ?.setAttribute("title", t("Message", "Message"));
     return () => {
       resumeEditing.current = frame.contains(frame.ownerDocument.activeElement);
     };
@@ -1747,6 +1742,13 @@ export function Composer({
     dictation.live.state.phase === "listening"
       ? t("Écoute…", "Listening…")
       : t("Confiez une tâche ou posez une question", "Ask anything");
+  // Escouade (#2191) : le texte grisé s'efface à la saisie. Son contenu reste au survol, et un lecteur
+  // d'écran le lit en description (RGAA 11.1). PromptArea ne prend pas de `title`.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `questionId` remonte le champ.
+  useEffect(() => {
+    const champ = containerRef.current?.querySelector('[role="textbox"]');
+    champ?.setAttribute("title", placeholder);
+  }, [placeholder, questionId]);
   const canSendRecording =
     !sendBlocked &&
     !disabled &&

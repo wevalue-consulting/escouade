@@ -49,6 +49,19 @@ const TOUCHES_SANS_EFFET = new Set([
   "NumLock",
 ]);
 
+/** Le focus qu'un script rend à la carte juste après un geste (une bulle fermée) suit ce geste. */
+const SUITE_D_UN_GESTE_MS = 500;
+
+/** Une frappe qui déplace le focus : la personne sait qu'il bouge. */
+function deplaceLeFocus(event: globalThis.KeyboardEvent): boolean {
+  if (event.key === "Tab" || event.key === "Escape") return true;
+  if (event.key.startsWith("Arrow")) return true;
+  return (
+    (event.key === "Enter" || event.key === " ") &&
+    document.activeElement?.closest('button, a, [role="button"]') != null
+  );
+}
+
 /** The value the "something else" row submits. */
 export const OTHER = "__other__";
 
@@ -179,9 +192,15 @@ export function DecisionCard({
   const derniereFrappe = useRef(0);
   // Un numéro pris dans la page attend Entrée.
   const enAttente = useRef(false);
-  // Le focus est sur la carte parce qu'un numéro tapé dans la page l'y a mis, pas la personne. Ses
-  // touches restent alors celles de la page, même si une carte plus récente prend les raccourcis.
+  // Le focus est sur la carte sans que la personne y soit allée : un numéro tapé dans la page l'y a mis,
+  // ou un volet qui s'est ouvert tout seul. Ses touches restent alors celles de la page, même si une
+  // carte plus récente prend les raccourcis.
   const amenee = useRef(false);
+  // Le dernier geste qui déplace le focus : Tab, flèche, Échap, un bouton actionné, la souris.
+  const dernierGeste = useRef(Number.NEGATIVE_INFINITY);
+  useEffect(() => {
+    amenee.current = card.current?.contains(document.activeElement) ?? false;
+  }, []);
   useEffect(() => {
     // À chaque changement de main, la seconde repart, et le numéro en attente ne part plus.
     if (keyed) derniereFrappe.current = Date.now();
@@ -203,6 +222,7 @@ export function DecisionCard({
       calme.current =
         Math.abs(maintenant - derniereFrappe.current) >= CALME_AVANT_TOUCHES_MS;
       derniereFrappe.current = maintenant;
+      if (deplaceLeFocus(event)) dernierGeste.current = event.timeStamp;
       if (event.key === "Enter") return;
       // Le numéro tenu un peu longtemps se répète : c'est encore lui.
       if (event.repeat && enAttente.current && /^[0-9]$/.test(event.key))
@@ -223,22 +243,33 @@ export function DecisionCard({
         setPicked(undefined);
       }
       // L'espace d'une phrase cocherait la réponse qui a reçu le focus, même après une pause.
-      if (event.key === " " && amenee.current) event.preventDefault();
-    };
-    const parLaPersonne = (event: Event) => {
       if (
-        event.type === "pointerdown" ||
-        !(event.target instanceof Node && card.current?.contains(event.target))
+        event.key === " " &&
+        amenee.current &&
+        event.target instanceof HTMLInputElement &&
+        event.target.type === "radio"
       )
-        amenee.current = false;
+        event.preventDefault();
+    };
+    const surLaCarte = (cible: EventTarget | null) =>
+      cible instanceof Node && (card.current?.contains(cible) ?? false);
+    const pointeur = (event: PointerEvent) => {
+      dernierGeste.current = event.timeStamp;
+      if (surLaCarte(event.target)) amenee.current = false;
+    };
+    const arrivee = (event: FocusEvent) => {
+      if (!surLaCarte(event.target)) amenee.current = false;
+      else if (!surLaCarte(event.relatedTarget))
+        amenee.current =
+          event.timeStamp - dernierGeste.current > SUITE_D_UN_GESTE_MS;
     };
     window.addEventListener("keydown", frappe, true);
-    window.addEventListener("pointerdown", parLaPersonne, true);
-    window.addEventListener("focusin", parLaPersonne, true);
+    window.addEventListener("pointerdown", pointeur, true);
+    window.addEventListener("focusin", arrivee, true);
     return () => {
       window.removeEventListener("keydown", frappe, true);
-      window.removeEventListener("pointerdown", parLaPersonne, true);
-      window.removeEventListener("focusin", parLaPersonne, true);
+      window.removeEventListener("pointerdown", pointeur, true);
+      window.removeEventListener("focusin", arrivee, true);
     };
   }, [ecoute]);
   useEffect(() => {
@@ -371,13 +402,13 @@ export function DecisionCard({
     event.stopPropagation();
     event.preventDefault();
     if (submitting || !waiting) return;
-    // Escouade (#2191) : amené ici par un numéro tapé dans la page, le focus n'exempte pas du calme.
-    if (amenee.current && event.key !== "Enter") {
-      if (calme.current) pickFromPage(event.key);
-      return;
-    }
     if (button && !keyed) {
       cancelChoice();
+      return;
+    }
+    // Escouade (#2191) : amené ici sans que la personne y soit allée, le focus n'exempte de rien.
+    if (amenee.current && event.key !== "Enter") {
+      if (calme.current && !touchesCoupees) pickFromPage(event.key);
       return;
     }
     if (event.key === "Enter") {
