@@ -356,6 +356,27 @@ const PROPOSITIONS: Record<string, string> = {
   "Trouver une donnée publique": "les données ouvertes de l'État",
 };
 
+/** #2231 : la première tâche nomme les boutons de l'écran ; renommer l'un d'eux la rendrait fausse. */
+test("la tâche du compte rendu mène au fichier et au bouton de l'écran", async () => {
+  const { agents } = await paquetAvecSesDistants();
+  const message = agents
+    .flatMap((agent) => agent.starterSuggestions ?? [])
+    .find(
+      ({ title }) => title === "Faire le compte rendu d'une réunion",
+    )?.message;
+  const ecran = await Bun.file(
+    new URL(
+      "../../app/src/components/channels/composer/composer.tsx",
+      import.meta.url,
+    ),
+  ).text();
+  for (const bouton of ["Joindre un fichier", "Préparer le compte rendu"]) {
+    expect(message).toContain(`«\u00a0${bouton}\u00a0»`);
+    expect(ecran).toContain(`t("${bouton}"`);
+  }
+  expect(message).toContain("coller le texte");
+});
+
 describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", () => {
   test("chaque collègue a sa section, en paragraphe à part, à la fin de ses consignes", async () => {
     const { agents } = await paquetAvecSesDistants();

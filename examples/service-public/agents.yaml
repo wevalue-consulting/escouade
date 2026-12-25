@@ -78,9 +78,10 @@ agents:
     starter_suggestions:
       - title: Faire le compte rendu d'une réunion
         message: >-
-          Je vais vous coller les notes d'une réunion dans mon prochain message. Faites-en le
-          compte rendu : décisions, actions avec leur porteur et leur échéance, points à confirmer,
-          en citant la source de chaque point.
+          Je vais joindre la transcription ou les notes d'une réunion à mon prochain message, ou en
+          coller le texte. Pour une transcription, je choisirai « Joindre un fichier » (le +), puis
+          « Préparer le compte rendu ». Faites-en le compte rendu : décisions, actions avec leur
+          porteur et leur échéance, points à confirmer, en citant la source de chaque point.
         tools: []
       - title: Trier mes courriels de la semaine
         message: >-
