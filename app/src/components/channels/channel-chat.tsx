@@ -2309,7 +2309,7 @@ export function ChannelChat({
               intro={
                 /* From the roster this screen already reads; nothing while it loads. */
                 botProfile ? (
-                  <ConversationIntro agent={botProfile} />
+                  <ConversationIntro agent={botProfile} niveau="h2" />
                 ) : undefined
               }
               /*

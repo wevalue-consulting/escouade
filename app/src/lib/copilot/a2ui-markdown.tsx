@@ -5,7 +5,16 @@ import {
   markdownRehypePlugins,
   markdownTranslations,
 } from "@/lib/markdown";
+import { EnTeteDeTableau } from "@/lib/tableau-reponse";
+import { titresDeReponse } from "@/lib/titres-reponse";
 import type { ProprietesSousContrat } from "./a2ui-contrats";
+
+/** Escouade (#2194) : dans le fil aussi, donc les titres et les tableaux d'une réponse. */
+const COMPONENTS = {
+  ...markdownComponents,
+  ...titresDeReponse,
+  thead: EnTeteDeTableau,
+};
 
 /**
  * Markdown and code a Bot draws in an interface, drawn the way its reply draws them.
@@ -39,7 +48,7 @@ function ReplyMarkdown({
     <div className="a2ui-markdown openbot-markdown">
       <Streamdown
         className="conversation-reply"
-        components={markdownComponents}
+        components={COMPONENTS}
         // As the transcript does for a message still arriving: half a list or an unclosed bold
         // marker is closed for the duration, rather than drawn as literal markers.
         mode={streaming ? "streaming" : "static"}
