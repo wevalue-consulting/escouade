@@ -2461,8 +2461,8 @@ fournisseur. Ses conversations sont conservées.
 repose ceux qu'il avait posés pour elle. Les tâches programmées ne sont pas remises en marche non
 plus : rien ne distingue celles que le retrait a arrêtées de celles que la personne avait déjà mises
 en pause, hors de la ligne du registre. La personne les réactive elle-même, depuis sa page des
-tâches programmées. Ses objectifs et ses réveils, eux, n'étaient que sautés : ils reprennent au
-passage suivant.
+tâches programmées. Ses objectifs n'étaient pas en pause : ils repartent au déclencheur suivant. Un
+réveil échu pendant le retrait est perdu ; les autres partiront à leur heure.
 
 Une demande de validation encore en attente au moment du retrait reste en attente : la personne
 retirée ne peut plus y répondre, et les canaux de remise (Slack, SMS, téléphone) ne lui écrivent
