@@ -2451,7 +2451,13 @@ demande. Le registre indique `actor_removed` ou `actor_unverified` quand il peut
 le refus. Vérifiez dans l'application le résultat d'une action déjà envoyée avant le retrait.
 Les résultats déjà transmis ne sont pas effacés.
 
-**Rétablir** rend l'accès, mais ne remet pas les tâches programmées en marche : rien ne distingue
+**Avant de retirer** (#2239). **Retirer** ouvre une fenêtre qui nomme la personne et dit ce qui
+s'arrête. Rien ne part avant **Retirer l'accès**. Ses comptes connectés sont alors révoqués pour de
+bon : messagerie, agenda, et chaque application qu'elle avait reliée. Ses conversations sont
+conservées.
+
+**Rétablir** rend l'accès, mais pas ces comptes : la personne connecte les siens de nouveau, et
+l'exploitant repose ceux qu'il avait posés pour elle. Il ne remet pas non plus les tâches programmées en marche : rien ne distingue
 celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
 ligne du registre. La personne les réactive elle-même, depuis sa page des tâches programmées.
 
