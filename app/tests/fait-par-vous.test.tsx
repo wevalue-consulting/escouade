@@ -131,7 +131,7 @@ test("#1571, un courriel fait par la personne ne se dit plus « Envoi incertain 
     view.getByText("Le collègue IA n'a envoyé aucun courriel."),
   ).toBeTruthy();
   expect(view.container.textContent).not.toMatch(
-    /Envoi incertain|Vérifiez votre messagerie|The person did this/,
+    /Envoi incertain|Demandez à un destinataire|The person did this/,
   );
 });
 

@@ -57,8 +57,8 @@ export function mailWords(outcome: unknown) {
       return {
         label: t("Envoi incertain", "Email status unknown"),
         detail: t(
-          "Vérifiez votre messagerie avant tout nouvel envoi.",
-          "Check your mailbox before sending again.",
+          "Le courriel a pu arriver, même s'il n'est pas dans vos messages envoyés. Demandez à un destinataire avant tout nouvel envoi.",
+          "The email may have arrived even if it is not in your sent messages. Ask a recipient before sending again.",
         ),
       };
   }
