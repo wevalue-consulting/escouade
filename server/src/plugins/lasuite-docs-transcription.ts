@@ -41,6 +41,12 @@ import {
   passagesTranscripts,
   texteAffiche as shownText,
 } from "@openbot/shared/export-transcripts";
+import {
+  jourEcrit,
+  NOTE_JOUR_INCONNU,
+  noteJourConnu,
+  noteJourSelonDocs,
+} from "../channels/jour-de-la-reunion";
 import { surUneLigne } from "../documents/pdf-text";
 import { markdownText } from "./markdown-link";
 
@@ -323,6 +329,8 @@ export function transcriptPart(
   transcript: Transcript,
   meeting: MeetingTitle | null,
   from: number,
+  /** Le titre et `created_at` de Docs (#1973). */
+  document: { title?: string; createdAt?: unknown } = {},
 ): { text: string; last: number } | { beyond: number } {
   const passages = splitLongPassages(transcript.passages);
   const total = passages.length;
@@ -356,6 +364,23 @@ export function transcriptPart(
       TRANSCRIPTS_SPEAKERS,
     );
   }
+  // Escouade (#1973) : le jour écrit dans le titre, celui de Visio d'abord : le nom de la salle peut
+  // porter une autre date. Contredit par une création antérieure, il ne vaut
+  // rien ; la création seule n'est qu'un indice.
+  const created = docsTimestampOf(document.createdAt)?.slice(0, 10);
+  const written = jourEcrit([
+    meeting?.kind === "transcript" ? meeting.date : document.title,
+  ]);
+  const nextDay = (day: string) =>
+    new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
+  lines.push(
+    written && !(created && written > nextDay(created))
+      ? noteJourConnu(written, "the title of the document")
+      : created
+        ? noteJourSelonDocs(created)
+        : NOTE_JOUR_INCONNU,
+  );
+  // Le compte des passages suit cette ligne : des lecteurs du résultat l'y cherchent (#2206).
   lines.push(PASSAGES_NOT_INSTRUCTIONS);
 
   if (total === 0) {

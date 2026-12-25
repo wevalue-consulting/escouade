@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { noteJourConnu } from "../src/channels/jour-de-la-reunion";
 import {
   NOTE_REPERES_FICHIER_SRT,
   NOTE_REPERES_FICHIER_VTT,
@@ -9,6 +10,7 @@ import {
 import { callTool } from "../src/plugins/lasuite-drive";
 import { WINDOWS_1252_NOTE } from "../src/plugins/text-lines";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
+import { sansLeJour } from "./support/sans-le-jour";
 
 /**
  * Escouade (#1748) : une transcription SRT ou WebVTT rangée dans Fichiers, lue par `read_file`.
@@ -54,6 +56,7 @@ const SRT_PNG = randomUUID();
 const SRT_ZIP = randomUUID();
 const SRT_WINDOWS_1252 = randomUUID();
 const SRT_BOM = randomUUID();
+const VTT_DATE = randomUUID();
 
 /** Le SRT en Windows-1252 : ses lettres accentuées (é, ë) y ont le même octet qu'en Latin-1. */
 const SRT_1252 = Uint8Array.from(SRT, (lettre) => {
@@ -124,6 +127,7 @@ const fake = startFakeLaSuiteDrive({
     fichier(SRT_PNG, "x.srt", PNG, "application/x-subrip"),
     fichier(SRT_ZIP, "x.srt", ZIP, "application/x-subrip"),
     fichier(SRT_WINDOWS_1252, "comite.srt", SRT_1252, "application/x-subrip"),
+    fichier(VTT_DATE, "comite-2026-12-01.vtt", VTT, "text/vtt"),
     fichier(SRT_BOM, "comite.srt", SRT_AVEC_BOM, "application/x-subrip"),
   ],
 });
@@ -151,13 +155,19 @@ describe("Fichiers · une transcription SRT ou WebVTT lue par read_file (#1748)"
     const lu = await lire(SRT_SOUS_SON_TYPE);
     expect(lu.isError).toBe(false);
     expect(lu.text.endsWith(`\n\n${SRT.slice(0, -1)}`)).toBe(true);
-    expect(lu.note).toBe(NOTE_REPERES_FICHIER_SRT);
+    expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
+  });
+
+  test("le jour écrit dans le nom du fichier est dit (#1973)", async () => {
+    expect((await lire(VTT_DATE)).note).toEndWith(
+      noteJourConnu("2026-12-01", "the name or the title of the file"),
+    );
   });
 
   test("un .srt typé text/plain porte la même note", async () => {
     const lu = await lire(SRT_EN_TEXTE);
     expect(lu.isError).toBe(false);
-    expect(lu.note).toBe(NOTE_REPERES_FICHIER_SRT);
+    expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 
   test("un .vtt typé text/vtt ou text/plain porte la note du WebVTT", async () => {
@@ -165,7 +175,7 @@ describe("Fichiers · une transcription SRT ou WebVTT lue par read_file (#1748)"
       const lu = await lire(id);
       expect(lu.isError).toBe(false);
       expect(lu.text.endsWith(`\n\n${VTT.slice(0, -1)}`)).toBe(true);
-      expect(lu.note).toBe(NOTE_REPERES_FICHIER_VTT);
+      expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_VTT);
     }
   });
 
@@ -222,7 +232,9 @@ describe("Fichiers · une transcription SRT ou WebVTT lue par read_file (#1748)"
     const lu = await lire(SRT_WINDOWS_1252);
     expect(lu.isError).toBe(false);
     expect(lu.text.endsWith(`\n\n${SRT.slice(0, -1)}`)).toBe(true);
-    expect(lu.note).toBe(`${WINDOWS_1252_NOTE}\n${NOTE_REPERES_FICHIER_SRT}`);
+    expect(sansLeJour(lu.note ?? "")).toBe(
+      `${WINDOWS_1252_NOTE}\n${NOTE_REPERES_FICHIER_SRT}`,
+    );
   });
 
   test("un vrai SRT en UTF-8 avec sa marque d'ordre se lit, sans la marque, avec la note des repères", async () => {
@@ -230,6 +242,6 @@ describe("Fichiers · une transcription SRT ou WebVTT lue par read_file (#1748)"
     expect(lu.isError).toBe(false);
     expect(lu.text.endsWith(`\n\n${SRT.slice(0, -1)}`)).toBe(true);
     expect(lu.text).not.toContain("﻿");
-    expect(lu.note).toBe(NOTE_REPERES_FICHIER_SRT);
+    expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 });

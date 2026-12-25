@@ -23,6 +23,7 @@ import {
 } from "../src/channels/reperes-transcription";
 import { attachedTextCut } from "../src/channels/texte-joint";
 import { isMarkedUntrusted } from "../src/untrusted-content";
+import { sansLeJour } from "./support/sans-le-jour";
 
 const SOURCE = "text attachment";
 const FIN_ENVELOPPE = "\n</untrusted_data>";
@@ -64,7 +65,7 @@ function deballer(part: string): { dedans: string; notes: string } {
   expect(isMarkedUntrusted(enveloppe, SOURCE)).toBe(true);
   const apres = part.slice(fin + FIN_ENVELOPPE.length);
   expect(apres).toStartWith("\n\n");
-  return { dedans: enveloppe, notes: apres.slice(2) };
+  return { dedans: enveloppe, notes: sansLeJour(apres.slice(2)) };
 }
 
 const guide = (nom: string) => readFileSync(join(GUIDE, nom));

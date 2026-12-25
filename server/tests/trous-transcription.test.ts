@@ -31,6 +31,7 @@ import {
   trousDeTranscription,
 } from "../src/channels/trous-transcription";
 import { isMarkedUntrusted } from "../src/untrusted-content";
+import { sansLeJour } from "./support/sans-le-jour";
 
 const SOURCE = "text attachment";
 const FIN_ENVELOPPE = "\n</untrusted_data>";
@@ -95,7 +96,7 @@ async function piece(
     budget,
   )) as Array<{ type: string; text: string }>;
   expect(parts).toHaveLength(1);
-  const part = parts[0]?.text ?? "";
+  const part = sansLeJour(parts[0]?.text ?? "");
   // #1737 : un SRT ou un WebVTT finit par la note de ses repères, après toutes les autres ; ces
   // tests portent sur celles d'avant, et `reperes-transcription.test.ts` sur celle-ci.
   const reperes = noteDesReperes(mimeType);
@@ -393,7 +394,7 @@ describe("la note des passages manquants d'une transcription jointe (#1488)", ()
       "fail",
       budget,
     )) as Array<{ text: string }>;
-    const notes = deballer(parts[0]?.text ?? "").notes.split("\n");
+    const notes = deballer(sansLeJour(parts[0]?.text ?? "")).notes.split("\n");
     expect(notes).toHaveLength(4);
     expect(notes[0]).toStartWith("[attachment truncated: lines 1 to ");
     expect(notes[1]).toBe(

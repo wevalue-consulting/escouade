@@ -54,6 +54,7 @@ import { proactiveInitiator } from "../src/proactive/initiator";
 import { isMarkedUntrusted } from "../src/untrusted-content";
 import { CLASSEUR_579 } from "./fixtures/classeur-579";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { sansLeJour } from "./support/sans-le-jour";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const prefix = `texte-joint-${randomUUID()}`;
@@ -275,7 +276,7 @@ function partieBrute(
  * tests portent sur les notes d'avant, `reperes-transcription.test.ts` sur celle-ci.
  */
 function partie(messages: RunAgentInput["messages"], index: number): string {
-  const texte = partieBrute(messages, index);
+  const texte = sansLeJour(partieBrute(messages, index));
   for (const note of [NOTE_REPERES_SRT, NOTE_REPERES_VTT]) {
     if (!texte.endsWith(`\n${note}`)) continue;
     const avant = texte.slice(0, -note.length - 1);
@@ -490,7 +491,9 @@ describe("relire la suite d'un fichier texte joint à partir d'une ligne (#1403)
     expect(piece).toEndWith(FIN_ENVELOPPE);
     expect(piece).not.toContain("truncated");
     // #1737 : sa seule note, celle de ses repères.
-    expect(partieBrute(vu.messages, 0)).toBe(`${piece}\n\n${NOTE_REPERES_SRT}`);
+    expect(sansLeJour(partieBrute(vu.messages, 0))).toBe(
+      `${piece}\n\n${NOTE_REPERES_SRT}`,
+    );
     const relue = lue(await vu.relire({ attachmentId: id }));
     expect(relue.note).toBe("");
     expect(passagesLus(relue.lignes)).toEqual(UN_A(40));

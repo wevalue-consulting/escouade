@@ -668,7 +668,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * fuseau de la personne quand le tour le porte, et compte en jours entiers sur des minuits UTC : un
  * changement d'heure ne décale aucun jour.
  */
-function weekGuidance(isoDate: string): string {
+export function weekGuidance(isoDate: string): string {
   const [year, month, day] = isoDate.split("-").map(Number);
   const today = Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1);
   const named = (offset: number) => {
