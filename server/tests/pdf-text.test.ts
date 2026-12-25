@@ -250,17 +250,18 @@ describe("les exposants et les indices (#2219)", () => {
     return read.value.text;
   }
 
-  test("« 10⁶ » ne se lit pas « 106 », quelle que soit l'échelle où le PDF l'écrit, même tourné", async () => {
+  test("« 10⁶ » ne se lit pas « 106 », quelle que soit l'échelle où le PDF l'écrit, même tourné ou penché", async () => {
     for (const scale of [
       undefined,
       { in: "Tm", k: 11 },
       { in: "cm", k: 0.75 },
       { in: "rotation", degrees: 90 },
       { in: "rotation", degrees: 30 },
+      { in: "italique" },
     ] satisfies (FixtureScale | undefined)[]) {
       expect({ scale, lu: await lu(pdfFixtures.scripts(scale)) }).toEqual({
         scale,
-        lu: "[Page 1 sur 1]\n10⁶ euros\n100 m²\nCO₂",
+        lu: "[Page 1 sur 1]\n10⁶ euros\n100 m²\nCO₂\n1250",
       });
     }
   });
@@ -276,6 +277,12 @@ describe("les exposants et les indices (#2219)", () => {
         "x^(1,5)",
         "10³ et 10⁴",
       ].join("\n"),
+    );
+  });
+
+  test("les centimes montés d'un prix restent des centimes ; un appel de note après une date, non", async () => {
+    expect(await lu(pdfFixtures.raisedCents())).toBe(
+      "[Page 1 sur 1]\n9,99 EUR\n19.50 EUR\n9€99\n29,90 €\nen 2027,³ puis 2028¹²",
     );
   });
 

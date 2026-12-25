@@ -113,10 +113,13 @@ export type FixturePage =
  * coordonnées et police divisées par k). Le rendu ne change pas : 11 points, aux mêmes endroits.
  * Escouade (#1660) : ou la même page tournée de `degrees` degrés (`cm` de rotation, autour du
  * milieu des lignes) : les lignes suivent alors une direction qui n'est plus l'horizontale.
+ * Escouade (#2219) : ou les lettres penchées par la matrice de texte, comme Chrome et LibreOffice font
+ * l'italique d'une police qui n'en a pas ; les lignes, elles, restent horizontales.
  */
 export type FixtureScale =
   | { in: "Tm" | "cm"; k: number }
-  | { in: "rotation"; degrees: number };
+  | { in: "rotation"; degrees: number }
+  | { in: "italique" };
 
 /** Un nombre écrit sans exposant, que le format PDF ne connaît pas (`6.1e-17`). */
 function pdfNumber(value: number): string {
@@ -142,6 +145,8 @@ function scaledText(
     const matrix = [cos, sin, -sin, cos, tx, ty].map(pdfNumber).join(" ");
     return `q ${matrix} cm BT /F1 ${size} Tf ${x} ${y} Td ${show} ET Q`;
   }
+  if (scale.in === "italique")
+    return `BT /F1 ${size} Tf 1 0 0.3464 1 ${x} ${y} Tm ${show} ET`;
   const { k } = scale;
   if (scale.in === "Tm") {
     return `BT /F1 ${size / k} Tf ${k} 0 0 ${k} ${x} ${y} Tm ${show} ET`;
@@ -932,7 +937,7 @@ export const pdfFixtures = {
   /**
    * Escouade (#2219) : des exposants et des indices, chaque morceau posé à sa place dans son propre
    * bloc de texte (« 10 » fait 12,232 points en Helvetica 11, « 100 m » 30,572, « CO » 16,5), en 7
-   * points, montés de 3,7 points ou descendus de 1,8. Sous `scale`, la même page écrite sous une autre
+   * points, montés de 3,7 points ou descendus de 1,8 ; puis un petit corps sur la ligne. Sous `scale`, la même page écrite sous une autre
    * échelle, ou tournée.
    */
   scripts: (scale?: FixtureScale) =>
@@ -954,6 +959,10 @@ export const pdfFixtures = {
             [
               [56, "CO"],
               [72.5, "2", 7, -1.8],
+            ],
+            [
+              [56, "12"],
+              [68.232, "50", 7],
             ],
           ],
         },
@@ -1006,6 +1015,44 @@ export const pdfFixtures = {
               [10, 0, "3", 4],
               [12, 0, " et 10"],
               [6, 0, "4", 4],
+            ],
+          ],
+        },
+      ],
+    }),
+  /**
+   * Escouade (#2219) : des prix aux centimes montés, sans la virgule, puis avec elle, puis autour
+   * de « € » (`0x80` en WinAnsi) ; puis deux appels de note, qui ne sont pas des centimes.
+   */
+  raisedCents: () =>
+    buildPdf({
+      pages: [
+        {
+          kind: "runs",
+          lines: [
+            [
+              [11, 0, "9,"],
+              [7, 0, "99", 3.7],
+              [11, 0, " EUR"],
+            ],
+            [
+              [11, 0, "19"],
+              [7, 0, ".50", 3.7],
+              [11, 0, " EUR"],
+            ],
+            [
+              [11, 0, "9\x80"],
+              [7, 0, "99", 3.7],
+            ],
+            [
+              [11, 0, "29,"],
+              [7, 0, "90 \x80", 3.7],
+            ],
+            [
+              [11, 0, "en 2027,"],
+              [7, 0, "3", 3.7],
+              [11, 0, " puis 2028"],
+              [7, 0, "12", 3.7],
             ],
           ],
         },

@@ -183,9 +183,7 @@ const LOWERED = { from: 0.08, to: 0.4 };
 /**
  * `base` : le dernier morceau de la ligne qui n'est ni un exposant ni un indice, auquel `part` se
  * mesure ; `before` : le morceau d'avant (le signe de « 10⁻⁶ », pour le chiffre), qui le
- * touche si pdf.js n'a pas mis de blanc entre eux. La hauteur suit la direction du texte,
- * comme dans {@link gapInFontSizes}. Une mesure qui ne se fait pas
- * (`NaN`) ne donne rien.
+ * touche si pdf.js n'a pas mis de blanc entre eux. Une mesure qui ne se fait pas (`NaN`) ne donne rien.
  */
 function scriptOf(
   part: Piece,
@@ -195,15 +193,27 @@ function scriptOf(
   if (!before || !base || isBlank(before)) return undefined;
   // Un morceau qui repart en arrière ouvre une autre ligne, même serrée au point que pdf.js les joigne.
   if (!(gapInFontSizes(before, part) >= SCRIPT_MIN_GAP)) return undefined;
-  const [, , c, d, x, y] = base.transform;
+  const [a, b, c, d, x, y] = base.transform;
   const [, , ownC, ownD, ownX, ownY] = part.transform;
-  const size = Math.hypot(c, d);
-  const ratio = Math.hypot(ownC, ownD) / size;
+  const ratio = Math.hypot(ownC, ownD) / Math.hypot(c, d);
   if (!(ratio >= SCRIPT_MIN_SIZE && ratio <= SCRIPT_MAX_SIZE)) return undefined;
-  // `c`, `d` : le haut des lettres, quelle que soit la rotation.
-  const rise = ((ownX - x) * c + (ownY - y) * d) / size / size;
+  // L'écart à la ligne de base (`a`, `b`), en hauteurs de lettre. Pas sur `c`, `d` : une italique que le
+  // logiciel fait en penchant les lettres les penche, sans pencher la ligne.
+  const rise = ((ownY - y) * a - (ownX - x) * b) / (a * d - b * c);
   if (rise >= RAISED.from && rise <= RAISED.to) return "super";
   return -rise >= LOWERED.from && -rise <= LOWERED.to ? "sub" : undefined;
+}
+
+/**
+ * Les centimes d'un prix, souvent montés eux aussi : « 9,99 € » reste un prix, et ne devient pas
+ * « 9,⁹⁹ € ». Deux chiffres juste, après un nombre et sa virgule (ou « € »), ou avec elle : un appel de
+ * note après une date (« 2027³ ») n'en est pas.
+ */
+function isCents(before: string, raised: string): boolean {
+  return (
+    (/\d\s?[.,€]$/.test(before) && /^\d\d(?:\s?€)?$/.test(raised.trim())) ||
+    (/\d$/.test(before) && /^[.,€]\d\d(?:\s?€)?$/.test(raised.trim()))
+  );
 }
 
 /**
@@ -220,7 +230,7 @@ function pageText(items: readonly unknown[]): string {
     const script = scriptOf(part, parts[at - 1], base);
     text += isCaseGap(part, parts[at - 1], parts[at + 1])
       ? "\t"
-      : scripted(part.str, script);
+      : scripted(part.str, isCents(text, part.str) ? undefined : script);
     if (part.hasEOL) text += "\n";
     if (!script && !isBlank(part)) base = part;
   });

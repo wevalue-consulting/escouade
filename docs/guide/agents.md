@@ -775,7 +775,8 @@ OpenDocument ou un tableur exporté en CSV), ou recopiez le tableau dans votre m
 **Un exposant ou un indice** se lit distinct du nombre qu'il suit (#2219) : « 10⁶ euros » et non « 106
 euros », « 100 m² », « CO₂ », et « 2027³ » pour un appel de note collé à une date. Rien ne
 dit au collègue IA si « 1 250² » est un appel de note ou un carré : il lit ce que la page montre, et la
-note plus bas. « 1er », « 2e » et « n° » se lisent tels quels. Un PDF ne dit pas
+note plus bas. « 1er », « 2e » et « n° » se lisent tels quels. Les centimes montés d'un
+prix aussi (« 9,99 € »). Un PDF ne dit pas
 qu'un chiffre est un exposant : le serveur le reconnaît à son corps plus petit, à sa hauteur, et à ce
 qu'il touche le texte. Un chiffre posé autrement (écarté du nombre, ou de la même taille que lui) se lit
 encore comme un chiffre ordinaire : vérifiez un montant ou une surface dans le document. Le texte que
