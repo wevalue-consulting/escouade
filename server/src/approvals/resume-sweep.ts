@@ -374,30 +374,30 @@ function actionPasFaite(request: ApprovalRecord): boolean {
   );
 }
 
-/** Ce qu'une carte relit au moment de s'ouvrir, et qui ne dit pas ce que la personne a demandé. */
-const RELU_A_LA_CARTE = ["verification", "snapshotId", "ref"];
+type DemandeEnBase = typeof approvalRequests.$inferSelect;
 
 /**
- * Escouade (#2181) : la même action, demandée deux fois : le même outil et les mêmes arguments. Pas
- * l'empreinte (`actionDigest`), qui change justement quand la cible a changé et que l'action est
- * redemandée : l'adresse d'expédition, le dossier du dépôt, les valeurs relues dans Grist.
+ * Escouade (#2181) : la même action, demandée deux fois. L'empreinte le dit, sauf quand la cible a
+ * changé et que l'action est redemandée pour cela : l'adresse d'expédition, le dossier du dépôt, les
+ * valeurs relues dans Grist. Les mêmes arguments suffisent alors, hors ces valeurs. Pas pour
+ * l'ordinateur : ce que vise un clic n'est pas dans ses arguments.
  */
-function memeDemande(
-  { action: une }: Pick<ApprovalRecord, "action">,
-  { action: autre }: Pick<ApprovalRecord, "action">,
-): boolean {
-  const demande = (args: unknown) =>
-    args && typeof args === "object" && !Array.isArray(args)
-      ? Object.fromEntries(
-          Object.entries(args).filter(
-            ([cle]) => !RELU_A_LA_CARTE.includes(cle),
-          ),
-        )
-      : args;
-  return (
-    une.toolRef === autre.toolRef &&
-    isDeepStrictEqual(demande(une.args), demande(autre.args))
-  );
+function memeDemande(une: DemandeEnBase, autre: DemandeEnBase): boolean {
+  if (une.actionDigest === autre.actionDigest) return true;
+  const { toolRef, scope } = une.action;
+  if (
+    toolRef !== autre.action.toolRef ||
+    scope !== autre.action.scope ||
+    toolRef.startsWith("computer_")
+  )
+    return false;
+  const demandee = ({ action: { args } }: DemandeEnBase) => {
+    if (!toolRef.startsWith("grist/") || !args || typeof args !== "object")
+      return args;
+    const { verification: _relue, ...reste } = args as Record<string, unknown>;
+    return reste;
+  };
+  return isDeepStrictEqual(demandee(une), demandee(autre));
 }
 
 /** What a resume carries: the request to carry on, and whose it is. */
@@ -742,7 +742,7 @@ export function createApprovalResumeTick(deps: {
         !actionFaite(demande),
     );
     // Redemandée depuis : c'est la dernière demande qui dit ce qu'elle est devenue.
-    const redemandee = (demande: ApprovalRecord) =>
+    const redemandee = (demande: DemandeEnBase) =>
       demandes.findLast((autre) => memeDemande(autre, demande))?.id !==
       demande.id;
     return {

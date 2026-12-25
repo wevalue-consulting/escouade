@@ -2111,11 +2111,11 @@ describe("ce qui attendait la carte répondue en premier", () => {
       .from(approvalRequests)
       .where(eq(approvalRequests.id, s.bob.id));
     if (!bob) throw new Error("La carte a disparu.");
-    const ligne = (avant: string, table = "Budget") => ({
+    const ligne = (avant: string) => ({
       ...bob.action,
       toolRef: GRIST_UPDATE,
       args: {
-        table,
+        table: "Budget",
         updates: [{ id: 1, values: { Montant: 10 } }],
         verification: { avant },
       },
@@ -2160,6 +2160,68 @@ describe("ce qui attendait la carte répondue en premier", () => {
     );
     expect(dansLeFil.at(-1)).not.toContain("Pas faite");
   }, 30_000);
+
+  test.each([
+    {
+      cas: "deux clics sur deux éléments",
+      toolRef: "computer_click",
+      un: { args: { ref: "e1", snapshotId: 1 }, target: { name: "Publier A" } },
+      deux: {
+        args: { ref: "e1", snapshotId: 1 },
+        target: { name: "Supprimer B" },
+      },
+    },
+    {
+      cas: "deux branches d'une même application",
+      toolRef: "depot/fusionner",
+      un: { args: { ref: "branche-a" }, target: null },
+      deux: { args: { ref: "branche-b" }, target: null },
+    },
+  ])(
+    "le modèle en panne, $cas : l'une faite ne cache pas l'autre, pas faite",
+    async ({ toolRef, un, deux }) => {
+      const s = await deuxCartes();
+      const [bob] = await database
+        .select()
+        .from(approvalRequests)
+        .where(eq(approvalRequests.id, s.bob.id));
+      if (!bob) throw new Error("La carte a disparu.");
+      const refus = "Not done: the target has changed.";
+      const deja = (
+        toolCallId: string,
+        vise: { args: unknown; target: unknown },
+        ms: number,
+      ) => ({
+        ...bob,
+        id: randomUUID(),
+        toolCallId,
+        actionDigest: toolCallId,
+        action: { ...bob.action, toolRef, ...vise },
+        status: "completed" as const,
+        decision: "allow_once" as const,
+        createdAt: new Date(bob.createdAt.getTime() - ms),
+      });
+      await database.insert(approvalRequests).values([
+        {
+          ...deja("premier", un, 3_000),
+          result: { content: refus, error: refus },
+        },
+        {
+          ...deja("second", deux, 2_000),
+          consumedAt: new Date(),
+          result: { content: '{"ok":true}' },
+        },
+      ]);
+      const { dansLeFil, cinqEssais } = reprisesEnPanne(s);
+      await approvalService.decide(s.owner.id, s.carole.id, "deny");
+      await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+      await cinqEssais(s.carole.id);
+      await cinqEssais(s.bob.id);
+      expect(dansLeFil.at(-1)).toContain("Les 2 actions que vous avez");
+      expect(dansLeFil.at(-1)).toContain("Pas faite, malgré votre accord : ");
+    },
+    30_000,
+  );
 
   const conversationsDeGroupe = (
     options: Partial<Parameters<typeof createGroupConversations>[0]> = {},
