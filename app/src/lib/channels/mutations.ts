@@ -441,6 +441,12 @@ export async function finishQueueClaim(
 }
 
 /**
+ * Escouade (#2118) : un battement parti sur une liaison morte n'a jamais de réponse, et la fin du tour
+ * l'attend (`tabTurnSignals`) : sans délai, elle ne partirait pas, et le serveur retiendrait la file.
+ */
+const ALIVE_ANSWER_MS = 10_000;
+
+/**
  * Le battement du tour de cet onglet : tant qu'il le redit, le serveur tient le fil « au travail »
  * (`TAB_TURN_WINDOW_MS`), et la file attend. Un onglet fermé ne le redit plus, et la file part sans
  * lui. Sans réponse, le battement suivant le redit.
@@ -452,5 +458,6 @@ export async function keepTurnAlive(
   await tryClient(`${queuePath(channelId)}/alive`, {
     method: "POST",
     body: { turn },
+    signal: AbortSignal.timeout(ALIVE_ANSWER_MS),
   });
 }

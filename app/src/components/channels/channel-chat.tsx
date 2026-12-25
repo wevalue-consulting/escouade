@@ -92,6 +92,23 @@ import { appReadsFor, offerItsOwnTools } from "@/lib/copilot/bot-offer";
 import { isBrokenStream, STREAM_BROKE } from "@/lib/copilot/broken-stream";
 import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ConversationProvider } from "@/lib/copilot/conversation";
+import {
+  ABSENT_AGAIN_MS,
+  askWhatServerHas,
+  beforeAskingAgain,
+  type CutNotice,
+  cutNotice,
+  notChecked,
+  notKept,
+  notReceived,
+  refusals,
+  retryNotKept,
+  retryNotReceived,
+  stopNotConfirmed,
+  stopNotYetHeard,
+  stopOnServer,
+  stoppedNotReceived,
+} from "@/lib/copilot/cut-turn";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
   avisPiecesEcartees,
@@ -113,6 +130,7 @@ import {
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import {
   followLastRun,
+  isLostOnTheWay,
   retryMayHelp,
   runErrorReason,
   stoppedReason,
@@ -121,7 +139,13 @@ import {
   readThreadMessages,
   withCurrentA2uiVersions,
 } from "@/lib/copilot/thread-messages";
+import {
+  type LineWatch,
+  NEVER_ARRIVED_MS,
+  watchLine,
+} from "@/lib/copilot/watch-line";
 import { t } from "@/lib/i18n";
+import { isOnline } from "@/lib/online";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useConversationModel } from "@/lib/models/run-model";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
@@ -436,6 +460,23 @@ function moreCalls(live: ToolCalls, stored: ToolCalls): ToolCalls {
 
 /** How long a read-back waits before each read of the stored thread. */
 const READ_BACK_DELAYS_MS = [250, 750, 1500, 3000];
+
+/**
+ * Escouade (#2118) : ce qu'une liaison vivante a pour montrer que l'arrêt est arrivé. Le serveur
+ * répond d'ordinaire en une fraction de seconde ; au-delà, la personne reprend la main sans elle.
+ */
+const STOP_GRACE_MS = 1500;
+/** Ce qu'un message suivant attend, au plus, que le tour arrêté soit fini sur le serveur. */
+const STOP_SETTLE_MS = 5000;
+/** Combien de fois ce que le tour arrêté a laissé est relu. */
+const STOP_READS = 4;
+/** À quel rythme l'arrêt d'un tour que le serveur prépare peut-être est redemandé. */
+const STOP_AGAIN_MS = 1000;
+/** Au-delà, un tour que le serveur n'arrête pas est seulement suivi jusqu'à sa fin. */
+const LATE_STARTS = 10;
+/** Après ces demandes d'arrêt sans réponse, elles s'espacent. */
+const QUICK_STOPS = 10;
+const SLOWER_STOPS_MS = 7000;
 
 /**
  * Whether the store holds this drawn Bot message, and no less of it than was drawn: its words, and
@@ -796,6 +837,13 @@ export function ChannelChat({
     const version = ++historyReadVersion.current;
     // Before the connect: it is handed the subscribers the agent has when it starts.
     const lastRun = followLastRun(agent, refusalPlace.current);
+    const watch = watchLine({
+      agent,
+      joining: true,
+      place: refusalPlace.current,
+    });
+    lineWatch.current = watch;
+    const epoch = stopEpoch.current;
 
     void (async () => {
       let joined: "connected" | "deadline" = "deadline";
@@ -830,9 +878,13 @@ export function ChannelChat({
          */
       } finally {
         lastRun.stop();
+        watch.stop();
         openJoined.current();
-        setJoinCarries(false);
       }
+      // Escouade (#2118) : la liaison de la jonction est morte, pas le tour qu'elle suivait.
+      if (current && watch.cut())
+        await followWithoutLineRef.current(agent, watch, epoch);
+      setJoinCarries(false);
       // Escouade (#1838) : un rejeu coupé au délai a pu s'arrêter avant le dernier tour. Mieux vaut ne
       // rien dire jusqu'au prochain que de nommer une pièce repartie depuis.
       if (joined !== "connected" && current) oublierEcartees();
@@ -887,6 +939,7 @@ export function ChannelChat({
 
     return () => {
       current = false;
+      watch.stop();
     };
   }, [
     copilotkit,
@@ -1133,6 +1186,21 @@ export function ChannelChat({
   const failedRequest = useRef<string | null>(null);
   /** A run of the turn going here failed because its stream reached this browser out of shape. */
   const streamBroke = useRef(false);
+  /**
+   * Escouade (#2117) : la liaison d'un run de ce tour a été coupée, et si ce run avait commencé.
+   * `deliver` demande alors au serveur ce qu'il a reçu, avant de dire l'envoi raté.
+   */
+  const cut = useRef<{ started: boolean } | null>(null);
+  /** Escouade (#2117) : le premier run de ce tour. Une relance ne se reconnaît qu'à lui. */
+  const turnRun = useRef<string | null>(null);
+  const [cutShown, setCutShown] = useState<CutNotice | null>(null);
+  /** Escouade (#2117) : si ce tour échoue, celui qui l'envoie remet ses mots (champ ou file). */
+  const wordsComeBack = useRef(false);
+  /**
+   * Escouade (#2117) : la demande encore à l'écran que le serveur n'a peut-être pas, ses mots rendus au
+   * champ ou à la file. Ils repartiront sous un autre identifiant : `deliver` relit le fil avant.
+   */
+  const notOnServer = useRef<string | null>(null);
   /** Escouade (#599) : le serveur a refusé la relance de ce tour, le collègue IA ayant déjà agi. */
   const redoRefused = useRef(false);
   const assistantMessagesBeforeRun = useRef<Set<string>>(new Set());
@@ -1229,7 +1297,8 @@ export function ChannelChat({
    * quand elle le porte (`joinCarries`).
    */
   const turn = conversationTurn({
-    turnsInFlight,
+    // Escouade (#2117) : liaison coupée, personne ne sait encore si le collègue IA travaille.
+    turnsInFlight: cutShown === "asking" ? 0 : turnsInFlight,
     carryingOn,
     joinCarries,
     messages: agent.messages,
@@ -1316,6 +1385,343 @@ export function ChannelChat({
   };
 
   /**
+   * Escouade (#2118) : la veille sur la liaison du tour en cours (`watch-line.ts`), ou la dernière.
+   */
+  const lineWatch = useRef<LineWatch | null>(null);
+  const stoppedAt = useRef(0);
+  /** L'arrêt demandé sur une liaison morte, jusqu'à ce que le serveur ait répondu ou non. */
+  const stopSettling = useRef<Promise<void> | null>(null);
+  /** Un nouveau tour part : ce que l'arrêt du précédent rapporte encore n'est plus à l'écran. */
+  const stopTurn = useRef(0);
+
+  const showStored = (target: typeof agent, stored: Message[]) => {
+    const merged = mergeStoredMessages(
+      withCurrentA2uiVersions(target.messages),
+      withCurrentA2uiVersions(stored),
+      { readBack: true },
+    );
+    if (merged !== target.messages) target.setMessages(merged);
+  };
+
+  /** « Arrêter » a été cliqué, et rien n'est arrivé depuis par cette liaison. */
+  const deafSinceStop = (heardAt: number) =>
+    stoppedAt.current > 0 &&
+    heardAt < stoppedAt.current &&
+    Date.now() - stoppedAt.current >= STOP_GRACE_MS;
+
+  /**
+   * Escouade (#2118) : la personne a la main, le tour n'est plus suivi ici. Le serveur, lui, n'a
+   * peut-être pas reçu l'arrêt, ou l'a reçu avant d'avoir lancé le tour, qu'il lancera quand même :
+   * l'arrêt est redemandé tant que l'un ou l'autre est possible, et l'écran le dit. Puis ce que le
+   * collègue IA a écrit est relu, tour entier compris si l'arrêt est venu trop tard.
+   */
+  const settleStop = (target: typeof agent, runId: string | null) => {
+    const request = target.messages[lastRequestIndex(target.messages)];
+    if (request === undefined) return;
+    const turn = ++stopTurn.current;
+    const signedOut = () => session !== outboxSession();
+    const over = () =>
+      turn !== stopTurn.current || !onScreen.current || signedOut();
+    const line = lineWatch.current?.line();
+    // Le serveur n'avait rien répondu à la demande : il prépare peut-être encore le tour.
+    const mayStart = () =>
+      runId !== null &&
+      line?.answered === false &&
+      Date.now() - line.openedAt < NEVER_ARRIVED_MS;
+    const settled = Promise.withResolvers<void>();
+    stopSettling.current = settled.promise;
+    const unreached = stopNotConfirmed();
+    const unheard = stopNotYetHeard();
+    const unsay = (...reasons: string[]) => {
+      if (!over())
+        setRunError((shown) =>
+          shown && reasons.includes(shown.reason) ? null : shown,
+        );
+    };
+    void (async () => {
+      let stopped = false;
+      let absent = false;
+      let lateStarts = 0;
+      let reads = 0;
+      for (let asked = 1; !signedOut(); asked++) {
+        if (!stopped) {
+          const answer = isOnline()
+            ? await stopOnServer(runtimeAgentId, channel.threadId, runId)
+            : null;
+          if (answer === null) {
+            if (!over()) setRunError({ reason: unreached, retryable: false });
+            settled.resolve();
+            // Sans nom de run, un arrêt redemandé atteindrait peut-être le tour suivant.
+            if (runId === null) return;
+            await beforeAskingAgain(asked);
+            if (asked > QUICK_STOPS) await afterMs(SLOWER_STOPS_MS);
+            continue;
+          }
+          stopped = answer;
+          unsay(unreached);
+        }
+        // Personne ne lit plus : seul reste à arrêter un tour qui peut encore commencer.
+        if (over()) {
+          if (stopped || !mayStart()) return;
+          await afterMs(STOP_AGAIN_MS);
+          continue;
+        }
+        let startedLate = false;
+        const ended = await askWhatServerHas({
+          agent: target,
+          requestId: request.id,
+          runId,
+          again: runId !== null,
+          onRefused: () => undefined,
+          place: refusalPlace.current,
+          abandoned: () => over() || startedLate,
+          onFollowing: (messages) => {
+            if (over()) return;
+            showStored(target, messages);
+            // Il a commencé après l'arrêt, ou finit de s'arrêter : l'arrêt est redemandé.
+            if (!stopped && lateStarts < LATE_STARTS) startedLate = true;
+          },
+        });
+        if (over()) continue;
+        if (ended?.received) {
+          showStored(target, ended.messages);
+          unsay(unheard);
+          return;
+        }
+        if (startedLate) {
+          lateStarts++;
+          continue;
+        }
+        if (!stopped && mayStart()) {
+          if (ended) setRunError({ reason: unheard, retryable: false });
+          absent = false;
+          await afterMs(STOP_AGAIN_MS);
+          continue;
+        }
+        if (ended && absent) {
+          setRunError({
+            reason: line?.answered === false ? stoppedNotReceived() : notKept(),
+            retryable: true,
+          });
+          return;
+        }
+        absent = ended !== null;
+        if (++reads >= STOP_READS) return;
+        await afterMs(ABSENT_AGAIN_MS);
+      }
+    })().finally(settled.resolve);
+  };
+
+  /**
+   * Escouade (#2118) : suit, sans la liaison qui le portait, un tour que cet écran n'a pas envoyé
+   * lui-même : rejoint à l'ouverture, ou repris après la main rendue. Compté comme un tour d'ici,
+   * pour que la conversation reste « En cours », que la suite attende et que « Arrêter » l'atteigne.
+   */
+  const followWithoutLine = async (
+    target: typeof agent,
+    watch: LineWatch,
+    /** `stopEpoch` avant l'ouverture de cette liaison. */
+    epoch: number,
+  ) => {
+    const runId = watch.runId();
+    const request = target.messages[lastRequestIndex(target.messages)];
+    if (request === undefined) return;
+    if (stopEpoch.current !== epoch) return settleStop(target, runId);
+    const left = () => !onScreen.current || session !== outboxSession();
+    turnsRef.current += 1;
+    setTurnsInFlight(turnsRef.current);
+    setRunsInFlight((count) => count + 1);
+    try {
+      const refused = refusals();
+      for (let asked = 0; ; asked++) {
+        if (asked > 0) await beforeAskingAgain(asked);
+        if (left() || refused.tooMany()) return;
+        if (stopEpoch.current !== epoch) return settleStop(target, runId);
+        if (!isOnline()) continue;
+        const ended = await askWhatServerHas({
+          agent: target,
+          requestId: request.id,
+          runId: null,
+          again: false,
+          onRefused: refused.add,
+          place: refusalPlace.current,
+          abandoned: (heardAt) => left() || deafSinceStop(heardAt),
+          onFollowing: (messages) => {
+            if (!left()) showStored(target, messages);
+          },
+        });
+        if (left()) return;
+        if (!ended) {
+          if (stopEpoch.current !== epoch) return settleStop(target, runId);
+          continue;
+        }
+        showStored(target, ended.messages);
+        if (ended.failure !== null)
+          setRunError({ reason: ended.failure, retryable: true });
+        return;
+      }
+    } finally {
+      turnsRef.current -= 1;
+      setTurnsInFlight(turnsRef.current);
+      setRunsInFlight((count) => count - 1);
+    }
+  };
+
+  // La jonction, plus haut, est un effet : elle le lit quand elle s'en sert.
+  const followWithoutLineRef = useRef(followWithoutLine);
+  followWithoutLineRef.current = followWithoutLine;
+
+  /**
+   * Escouade (#2117) : la liaison a été coupée pendant ce tour. Le serveur a pu recevoir la demande, et
+   * finir la réponse : il est interrogé jusqu'à ce qu'il le dise (`cut-turn.ts`). Tant qu'il ne l'a pas
+   * dit, le tour n'est pas fini : la demande reste dans la conversation, hors du champ, et ce que la
+   * personne écrit attend son tour. `turnFailure` n'est posé que si la demande n'y est pas, ou si
+   * plus personne n'attend la réponse : le champ ou la file reprennent alors leurs mots.
+   */
+  const findOutAfterCut = async (
+    target: typeof agent,
+    started: boolean,
+    again: boolean,
+    queued: boolean,
+    /** Escouade (#2118) : le serveur vient de dire qu'il a la demande. Rien n'est alors en doute. */
+    known: boolean,
+  ) => {
+    const request = target.messages[lastRequestIndex(target.messages)];
+    if (request === undefined) return;
+    const epoch = stopEpoch.current;
+    const left = () => !onScreen.current || session !== outboxSession();
+    const failed = (reason: string) => {
+      turnFailure.current = reason;
+      setRunError({ reason, retryable: true });
+    };
+    const show = (stored: Message[]) => showStored(target, stored);
+    let doubted = false;
+    const doubt = () => {
+      doubted = true;
+      setCutShown("asking");
+      // Quitter la page perdrait peut-être la demande : la garde du champ le demande d'abord.
+      setPreparingMessage(true);
+    };
+    if (!known) doubt();
+    try {
+      let absent = false;
+      const refused = refusals();
+      for (let asked = 0; ; asked++) {
+        if (absent) await afterMs(ABSENT_AGAIN_MS);
+        else if (asked > 0) await beforeAskingAgain(asked);
+        if (left()) {
+          // Escouade (#2118) : reçue, elle ne repart pas. La conversation rouverte la relit.
+          if (!known) turnFailure.current = NOT_SENT;
+          return;
+        }
+        // Escouade (#2118) : arrêté entre deux questions. La personne a la main.
+        if (stopEpoch.current !== epoch) {
+          settleStop(target, lineWatch.current?.runId() ?? turnRun.current);
+          return;
+        }
+        if (!isOnline()) {
+          absent = false;
+          continue;
+        }
+        let following = false;
+        let silent = false;
+        const turn = await askWhatServerHas({
+          agent: target,
+          requestId: request.id,
+          runId: turnRun.current,
+          again,
+          onRefused: refused.add,
+          place: refusalPlace.current,
+          abandoned: (heardAt) => left() || deafSinceStop(heardAt),
+          onSilent: () => {
+            silent = true;
+          },
+          onFollowing: (messages) => {
+            following = true;
+            if (doubted) setCutShown("following");
+            setPreparingMessage(false);
+            if (!left()) show(messages);
+          },
+        });
+        // Le serveur a la demande, et l'écran est parti : la conversation rouverte la reprend.
+        if (left() && following) return;
+        // Escouade (#2118) : arrêté, et cette reprise ne dit plus rien non plus.
+        if (!turn && !left() && stopEpoch.current !== epoch) {
+          settleStop(target, lineWatch.current?.runId() ?? turnRun.current);
+          return;
+        }
+        let stored = turn
+          ? await readThreadMessages(channel.threadId, runtimeAgentId, {
+              deadlineMs: 10_000,
+              onRefused: refused.add,
+            })
+          : null;
+        // Le fil ne se lit pas, mais la reprise a rendu le tour entier : elle suffit.
+        if (turn?.received && refused.tooMany())
+          stored = {
+            messages: turn.messages,
+            unreadable: 0,
+            availability: "ready",
+          };
+        if (!turn || stored?.availability !== "ready") {
+          if (refused.tooMany()) {
+            /*
+             * Le serveur répond, et ne sait pas dire ce qu'il a. Les mots ne reviennent pas dans le
+             * champ, d'où Entrée les enverrait une seconde fois : la demande reste à l'écran, et part
+             * sous le même identifiant avec le message suivant, donc jamais en double. Celle prise
+             * dans la file du serveur y retourne : il l'efface s'il l'a dans le fil, sous cet
+             * identifiant, et la remet sinon en attente, sans lui (`notOnServer`).
+             */
+            if (queued) return failed(notChecked(false));
+            setRunError({ reason: notChecked(!again), retryable: true });
+            return;
+          }
+          absent = false;
+          // Escouade (#2118) : une reprise qui s'est tue est redemandée, sans rien dire.
+          if (!silent) doubt();
+          continue;
+        }
+        refused.clear();
+        const at = stored.messages.findIndex(({ id }) => id === request.id);
+        if (!turn.received && (again || at === -1)) {
+          if (!absent) {
+            absent = true;
+            continue;
+          }
+          if (wordsComeBack.current) notOnServer.current = request.id;
+          if (!again) return failed(started ? notKept() : notReceived());
+          // La relance avait retiré l'ancienne réponse de l'écran : le fil, lui, l'a toujours.
+          const kept = untilLastRequest(target.messages);
+          if (kept !== null && kept !== target.messages)
+            target.setMessages([...kept] as typeof target.messages);
+          show(stored.messages);
+          return failed(started ? retryNotKept() : retryNotReceived());
+        }
+        show(stored.messages);
+        reportReadBack(target);
+        // Arrêté par la personne pendant la suite : ce n'est pas un échec.
+        if (stopEpoch.current !== epoch) return;
+        const last = target.messages.at(-1);
+        const whole =
+          at !== stored.messages.length - 1 &&
+          stored.messages.some(({ id }) => id === last?.id) &&
+          (turn.waiting ||
+            askedSinceLastMessage(target.messages) ||
+            unansweredToolCalls(target.messages).size === 0);
+        if (turn.failure !== null || !whole)
+          setRunError({
+            reason: turn.failure ?? STREAM_BROKE,
+            retryable: true,
+          });
+        return;
+      }
+    } finally {
+      setCutShown(null);
+      setPreparingMessage(false);
+    }
+  };
+
+  /**
    * Everything `say` does once it has something worth sending, split out so the counter it is
    * wrapped in covers every way out of here, a throw included.
    */
@@ -1353,6 +1759,12 @@ export function ChannelChat({
     if (isReadyRef.current) {
       await joinGatePromise;
     }
+    // Escouade (#2118) : le serveur refuserait un tour lancé avant la fin de celui qu'on vient d'arrêter.
+    if (stopSettling.current !== null) {
+      await Promise.race([stopSettling.current, afterMs(STOP_SETTLE_MS)]);
+      stopSettling.current = null;
+    }
+    stopTurn.current++;
 
     // Every wait is behind us, so this is the agent the screen is actually rendering. Read once and
     // used throughout, so the message, the repair and the run cannot land on two different agents.
@@ -1440,6 +1852,32 @@ export function ChannelChat({
         if (answered !== target.messages) target.setMessages(answered);
       }
     }
+    /*
+     * Escouade (#2117) : les mots d'une demande restée à l'écran ont été rendus, et repartent sous un
+     * autre identifiant : gardée, elle entrerait dans le fil une seconde fois. Le fil enregistré
+     * tranche. Il l'a : elle reste, avec sa réponse entière. Il ne l'a pas : elle quitte l'écran avec
+     * son début de réponse, sauf si le collègue IA a agi, pour qu'il en garde la trace. Il ne se lit
+     * pas : elle part seulement si rien ne la suit. Reçue quand même, elle reste dans le fil enregistré.
+     */
+    const { current: unsent } = notOnServer;
+    const unsentAt = lastRequestIndex(target.messages);
+    if (!again && unsent !== null && target.messages[unsentAt]?.id === unsent) {
+      const stored = await readThreadMessages(channel.threadId, runtimeAgentId);
+      if (stored.messages.some(({ id }) => id === unsent))
+        target.setMessages(
+          mergeStoredMessages(
+            withCurrentA2uiVersions(target.messages),
+            stored.messages,
+            { readBack: true },
+          ),
+        );
+      else if (
+        unsentAt === target.messages.length - 1 ||
+        (stored.availability === "ready" &&
+          !actedSinceLastRequest(target.messages))
+      )
+        target.setMessages(target.messages.slice(0, unsentAt));
+    }
     // #1098 : après la prise du premier message, la jonction et les lectures ci-dessus
     // peuvent encore attendre pendant la déconnexion. Ne plus verser ses mots au fil.
     if (session !== outboxSession()) return "";
@@ -1505,6 +1943,8 @@ export function ChannelChat({
       report(trimmed || describeAttachments(attachments), null, queued);
     }
 
+    notOnServer.current = null;
+
     // Providers reject later turns if prior tool calls have no result; repair before sending.
     const repaired = repairUnansweredToolCalls(
       target.messages,
@@ -1543,7 +1983,12 @@ export function ChannelChat({
       },
     });
     streamBroke.current = false;
+    cut.current = null;
+    turnRun.current = null;
     redoRefused.current = false;
+    const epoch = stopEpoch.current;
+    const watch = watchLine({ agent: target, place: refusalPlace.current });
+    lineWatch.current = watch;
     setRunsInFlight((count) => count + 1);
     try {
       /*
@@ -1559,6 +2004,24 @@ export function ChannelChat({
         await withVoiceContext(copilotkit, target.agentId, voiceHistory, () =>
           whileObserved(target, () => copilotkit.runAgent({ agent: target })),
         );
+        const lost = cut.current as { started: boolean } | null;
+        if (lost !== null) {
+          cut.current = null;
+          // Escouade (#2118) : arrêté par la personne, sur une liaison qui ne porte plus rien.
+          if (stopEpoch.current !== epoch) {
+            settleStop(target, watch.runId());
+            break;
+          }
+          await findOutAfterCut(
+            target,
+            lost.started,
+            again,
+            queued,
+            watch.known(),
+          );
+          if (session !== outboxSession()) return "";
+          break;
+        }
         if (!streamBroke.current || turnFailure.current !== null) break;
         streamBroke.current = false;
         awaitingReply.current = false;
@@ -1578,6 +2041,7 @@ export function ChannelChat({
       }
     } finally {
       watching.unsubscribe();
+      watch.stop();
       setRunsInFlight((count) => count - 1);
     }
     /*
@@ -1638,6 +2102,8 @@ export function ChannelChat({
     if (turnFailure.current !== null) {
       // #1626 : la demande est dans le fil, et c'est elle que « Réessayer » relancera.
       if (added !== undefined) failedRequest.current = added;
+      // Escouade (#2117) : la file du serveur reprend ce message, quelle que soit la raison de l'échec.
+      if (queued && added !== undefined) notOnServer.current = added;
       throw new Error(turnFailure.current);
     }
     // Une file dont la vue a disparu doit apprendre l'échec ci-dessus.
@@ -1747,7 +2213,15 @@ export function ChannelChat({
       // The run started, so the request it carried is in the thread for « Réessayer » (#527).
       setRunError({ reason: message, retryable });
     };
+    let runStarted = false;
     const subscription = agent.subscribe?.({
+      onRunInitialized: ({ input }) => {
+        runStarted = false;
+        turnRun.current ??= input.runId;
+      },
+      onRunStartedEvent: () => {
+        runStarted = true;
+      },
       // Both surfaces fall back to the same sentence, from the same place, so a person who uses
       // both is not told two different things about the same silence.
       onRunErrorEvent: ({ event }) => {
@@ -1773,6 +2247,16 @@ export function ChannelChat({
           (awaitingReply.current || turnsRef.current > 0)
         ) {
           streamBroke.current = true;
+          return;
+        }
+        // Escouade (#2117) : liaison coupée. Le serveur a pu recevoir la demande : `deliver` le lui demande.
+        if (
+          isLostOnTheWay(error) &&
+          (awaitingReply.current || turnsRef.current > 0)
+        ) {
+          console.warn("The turn was cut off on its way.", error.message);
+          awaitingReply.current = false;
+          cut.current = { started: runStarted };
           return;
         }
         fail(stoppedReason(error, refusalPlace.current));
@@ -2069,7 +2553,8 @@ export function ChannelChat({
    */
   const colleagueWorking = turn.working || readingAnswer;
   const colleagueThinking = turn.thinking && !readingAnswer;
-  const colleagueStopped = runError !== null || stoppedByPerson;
+  const colleagueStopped =
+    runError !== null || stoppedByPerson || cutShown === "asking";
   useEffect(() => {
     onTurn?.({
       channelId: channel.id,
@@ -2152,6 +2637,16 @@ export function ChannelChat({
     awaitingReply.current = false;
     stopEpoch.current++;
     copilotkit.stopAgent({ agent });
+    /*
+     * Escouade (#2118) : le serveur finit le tour qu'il arrête, et sa fin arrive par la liaison. Rien
+     * n'en vient : elle est morte, et la personne reprend la main sans l'attendre.
+     */
+    stoppedAt.current = Date.now();
+    const line = lineWatch.current?.line();
+    if (line && !line.closed)
+      void afterMs(STOP_GRACE_MS).then(() => {
+        if (deafSinceStop(line.heardAt)) line.cut();
+      });
   };
 
   /**
@@ -2317,7 +2812,10 @@ export function ChannelChat({
                * and `agent.isRunning` alone leaves that gap unmarked — which is the one moment the
                * "Thinking" line exists for. Same value as `pending`, deliberately.
                */
-              busy={agent.isRunning || turnsInFlight > 0 || carryingOn}
+              busy={
+                cutShown !== "asking" &&
+                (agent.isRunning || turnsInFlight > 0 || carryingOn)
+              }
               // The `/` menu exposes only skills granted to this Bot.
               commands={skillCommands}
               modelPicker={
@@ -2374,13 +2872,23 @@ export function ChannelChat({
                       run={async () => {
                         if (session !== outboxSession()) return;
                         setRunsInFlight((count) => count + 1);
+                        const watch = watchLine({
+                          agent,
+                          place: refusalPlace.current,
+                        });
+                        lineWatch.current = watch;
+                        const epoch = stopEpoch.current;
                         try {
                           await whileObserved(agent, () =>
                             copilotkit.runAgent({ agent }),
                           );
                         } finally {
+                          watch.stop();
                           setRunsInFlight((count) => count - 1);
                         }
+                        // Escouade (#2118) : la liaison est morte, pas le tour.
+                        if (watch.cut())
+                          await followWithoutLine(agent, watch, epoch);
                       }}
                     />
                   ) : null}
@@ -2420,6 +2928,14 @@ export function ChannelChat({
                       </p>
                     ) : null}
                   </div>
+                  {/* Escouade (#2117) : la région est là avant son texte, pour la même raison. */}
+                  <div data-slot="liaison-coupee" role="status">
+                    {cutShown && writable ? (
+                      <p className="pb-2 text-sm text-muted-foreground">
+                        {cutNotice(cutShown)}
+                      </p>
+                    ) : null}
+                  </div>
                   {closedAnswer ? (
                     <p className="pb-2 text-sm text-destructive" role="alert">
                       {closedAnswer}
@@ -2448,6 +2964,7 @@ export function ChannelChat({
                 if (!writable) throw new Error(NOT_SENT);
                 // #1626 : un nouvel envoi du champ, dont les mots reviendront s'il échoue.
                 failedRequest.current = null;
+                wordsComeBack.current = true;
                 setClosedAnswer(undefined);
                 const watch = draft.checkConfirmedAnswer
                   ? undefined
@@ -2535,6 +3052,7 @@ export function ChannelChat({
                     },
                   );
                 } finally {
+                  wordsComeBack.current = false;
                   watch?.unsubscribe();
                   if (protect) setPreparingMessage(false);
                 }
@@ -2572,7 +3090,10 @@ export function ChannelChat({
                * Not while the server carries the conversation on after an approval: this tab has no
                * run of its own for Stop to reach then, and a Stop that does nothing is worse than none.
                */
-              stoppable={agent.isRunning || runsInFlight > 0}
+              stoppable={
+                // Escouade (#2117) : ni tant que le serveur ne répond pas.
+                cutShown !== "asking" && (agent.isRunning || runsInFlight > 0)
+              }
               /*
                * At the END OF THE TRANSCRIPT rather than above the composer, which is where this used to
                * be. A turn that ends without an answer leaves a gap exactly where the reply was going to

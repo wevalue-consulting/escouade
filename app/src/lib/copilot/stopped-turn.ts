@@ -155,6 +155,11 @@ function backEndUnreachable(said: string): string | null {
 const FETCH_FAILED =
   /^(?:TypeError: )?(?:Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed|network error|Error in input stream|The network connection was lost\.?)$/i;
 
+/** Escouade (#2117) : la liaison a-t-elle été coupée ? Le serveur a pu recevoir la demande avant. */
+export function isLostOnTheWay(error: unknown): boolean {
+  return error instanceof Error && FETCH_FAILED.test(error.message.trim());
+}
+
 /**
  * Escouade (#527, #1625) : un tour coupé en route, avant son début ou au milieu de son flux.
  *
