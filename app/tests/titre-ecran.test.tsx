@@ -68,7 +68,13 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-const routes = Object.values(appRouter.routesById) as AnyRoute[];
+/**
+ * L'identifiant vient de la clé, fixée à la création du routeur : un autre fichier d'essais qui monte
+ * une de ces routes sous sa propre racine change `route.id`, et les routes sont partagées.
+ */
+const routes = Object.entries<AnyRoute>({ ...appRouter.routesById }).map(
+  ([id, { children, options }]) => ({ id, children, options }),
+);
 const routeById = (id: string) => {
   const route = routes.find((candidate) => candidate.id === id);
   if (!route) throw new Error(`Route inconnue : ${id}`);
@@ -76,7 +82,7 @@ const routeById = (id: string) => {
 };
 
 /** Une route qui se dessine et n'en contient pas d'autre : un écran, pas un cadre ni un renvoi. */
-const draws = (route: AnyRoute) =>
+const draws = (route: (typeof routes)[number]) =>
   !route.children &&
   Boolean(route.options.component || route.options.errorComponent);
 
