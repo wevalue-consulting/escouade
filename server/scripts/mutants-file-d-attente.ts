@@ -250,7 +250,7 @@ const MUTANTS: Mutant[] = [
     name: "le ménage rend la prise d'un run qui tourne encore dans ce processus",
     group: "onglet fermé",
     file: SERVEUR,
-    from: "      if (!messageId || deps.running(thread.threadId)) continue;",
+    from: "      if (!messageId || occupe(thread.threadId)) continue;",
     to: "      if (!messageId) continue;",
     suites: [BALAYAGE],
   },

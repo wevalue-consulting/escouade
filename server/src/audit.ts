@@ -32,6 +32,7 @@ import {
 import { withoutPrivateShareText } from "./audit-partage-prive";
 import { sansSecretEnClair } from "./audit-secrets-masques";
 import { apresValidation } from "./db/apres-validation";
+import { pourPostgres } from "./db/caracteres-refuses";
 import type { Database } from "./db/client";
 import { reasonWithoutStatement } from "./db/query-failure";
 import { auditEvents } from "./db/schema";
@@ -1361,13 +1362,14 @@ function diffuser(row: AuditTapEvent) {
 export function createAuditStore(database: Database): AuditStore {
   return {
     insert: async ({ initiator, ...event }) => {
+      // Escouade (#1928) : un caractère que Postgres refuse ne fait pas manquer la ligne.
       const row = {
         ...event,
         ...initiatorColumns(initiator),
-        payload: redactAuditPayload(dansLaChaine(event.payload)) as Record<
-          string,
-          unknown
-        >,
+        targetId: pourPostgres(event.targetId),
+        payload: pourPostgres(
+          redactAuditPayload(dansLaChaine(event.payload)),
+        ) as Record<string, unknown>,
       };
       const [persisted] = await database
         .insert(auditEvents)

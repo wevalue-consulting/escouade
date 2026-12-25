@@ -33,6 +33,7 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AgentActor } from "../agents/profile-types";
 import type { AppVariables } from "../auth/guards";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import {
   attachments,
@@ -171,7 +172,7 @@ export function parseQueueInput(
   const input = body as Record<string, unknown>;
   if (typeof input.threadId !== "string" || !input.threadId.trim())
     return invalid("A queued message names the thread it is for.");
-  const text = input.text ?? "";
+  const text = pourPostgres(input.text ?? "");
   if (typeof text !== "string")
     return invalid("A queued message's text must be a string.");
   if (text.length > MAX_QUEUED_TEXT)
@@ -369,12 +370,16 @@ export type FileDAttenteDeps = {
    * est en mémoire (spec 12). Absent, la base seule répond.
    */
   running?: (threadId: string) => boolean;
+  /** Escouade (#2151) : vrai quand la base n'a pas encore pu enregistrer le dernier tour de ce fil. */
+  enRetard?: (threadId: string) => boolean;
   /**
    * Vrai quand ce message est déjà dans le fil tel que ce processus le tient en mémoire : un run fini
    * y est avant que son instantané soit écrit en base (`PostgresAgentRunner.peekThread`). Absent,
    * la base seule répond.
    */
   inMemory?: (threadId: string, messageId: string) => boolean;
+  /** Escouade (#2050) : vrai quand le serveur s'arrête. */
+  arret?: () => boolean;
 };
 
 export type FileDAttente = ReturnType<typeof createFileDAttente>;
@@ -788,7 +793,9 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
       },
       remis: (fil) => annoncer(fil),
       async rendre(fil, ids) {
-        if (ids.length === 0) return;
+        // Escouade (#2050) : le serveur s'arrête. Le collègue IA a lu ces messages et a pu agir : rendus, ils
+        // repartiraient seuls au retour. « Lus », ils restent dans la conversation, qui dit l'interruption.
+        if (ids.length === 0 || deps.arret?.()) return;
         const rendus = await database
           .update(queuedMessages)
           .set({ state: "pending", messageId: null, claimedAt: null })
@@ -810,6 +817,20 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
     threadOf,
     working,
     announce,
+
+    /** Escouade (#2151) : fait relire la file de ce fil aux pages de sa personne. */
+    async announceThread(threadId: string): Promise<void> {
+      const [thread] = await database
+        .select({
+          threadId: channelThreads.threadId,
+          channelId: channelThreads.channelId,
+          userId: channelThreads.userId,
+        })
+        .from(channelThreads)
+        .where(eq(channelThreads.threadId, threadId))
+        .limit(1);
+      if (thread) await announce(thread);
+    },
     take,
     delivered,
     afterFailure,
@@ -838,6 +859,7 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
         ...(confirmation && { confirmation }),
         messages: rows.map((row) => wire(row, files)),
         working: await working(thread.threadId),
+        ...(deps.enRetard?.(thread.threadId) && { nonEnregistre: true }),
       };
     },
 

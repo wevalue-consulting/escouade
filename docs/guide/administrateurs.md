@@ -76,6 +76,31 @@ demande. Les bornes (1 000 conversations, 100 runs par conversation, 512 Mo) son
 déploiement. Pour suivre le nombre de conversations de l'instance :
 `select count(*) from local_threads;`.
 
+Si la base ne peut pas enregistrer un tour (disque plein, base arrêtée), le journal dit « Conversation … :
+l'écriture en base a échoué ; elle reste en mémoire ». La personne lit sa réponse, et la conversation dit
+que ses derniers échanges ne sont pas encore enregistrés (#2151). Le serveur réessaie seul, au bout de
+5 secondes, puis de plus en plus rarement, au plus toutes les 60 secondes. Le tour suivant de cette
+conversation enregistre aussi ceux qui manquaient (#1928). Base arrêtée, la page ne peut pas lire cet
+avis : elle dit que le serveur ne répond pas. La ligne `tours-en-retard` du journal donne,
+à chaque essai, le nombre de conversations qui restent (`restent`).
+
+**Disque plein : libérez de la place, puis attendez `"restent":0` avant de redémarrer.** À l'arrêt, le
+serveur fait un dernier essai, en 4 secondes au plus. Ce qui n'est pas enregistré à ce moment est perdu,
+comme lors d'un arrêt brutal. `/health` ne regarde ni la base ni le disque : surveillez l'espace libre à part.
+
+Si c'est le tour lui-même qui ne peut pas s'écrire, le journal dit au deuxième essai « Conversation … :
+la base a refusé deux fois le tour … » : ses messages sont enregistrés, mais pas le détail de ses étapes. Un caractère que PostgreSQL refuse, collé dans un
+message (le caractère nul, ou une moitié d'emoji), n'arrête plus l'enregistrement : il est enregistré
+comme « � ».
+
+**Avant la mise à jour qui apporte cette correction (#1928)**, cherchez dans le journal du serveur
+« l'écriture en base a échoué ; elle reste en mémoire ». La mise à jour redémarre le serveur, et une
+conversation ainsi bloquée y perd ses derniers messages. La ligne donne l'identifiant de la
+conversation ; cette commande donne l'adresse de la personne à prévenir :
+`select u.email from users u where u.id in (select user_id from channel_threads where thread_id = '<identifiant>' union select owner_id from local_threads where id = '<identifiant>');`.
+Si elle ne rend rien, le fil peut être celui d'un travail lancé par le serveur. Demandez à la personne
+d'ouvrir la conversation et de copier ce qu'elle veut garder, puis faites la mise à jour.
+
 Si la base ne répond pas au moment de relire une conversation, le serveur ne la sert pas vide : la
 route des messages, la reprise du flux et l'envoi d'un message répondent 503, et le journal dit
 « Conversation … : la relecture en base a échoué ». Pendant la panne, une conversation neuve
@@ -3761,9 +3786,16 @@ Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage
 arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le
 faire : chaque appel à l'ordinateur a une limite de 45 secondes.
 
-Ce qui reste : un tour n'est enregistré qu'à sa fin, d'un seul bloc. Si le serveur s'arrête
-pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont perdus avec lui, et la
-conversation enregistrée est celle d'avant le tour. Un onglet qui suivait le tour en direct garde
+Ce qui reste : la réponse et les étapes d'un tour ne sont enregistrées qu'à sa fin, d'un seul bloc. Si
+le serveur s'arrête pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont
+perdus avec lui. La demande de la personne, elle, est enregistrée dès que son tour commence, dans le
+navigateur (#2012) ou depuis la file des messages en attente (#2050). Au démarrage suivant, le serveur
+ajoute à la conversation que la réponse n'a pas été enregistrée avant l'arrêt, et que ce qui était en
+cours est peut-être déjà fait. Il ne relance rien. Un message de la
+file, envoyé par l'onglet ou par le serveur, ou lu par le collègue IA entre deux étapes, reste aussi
+dans la conversation, et la file ne le renvoie pas : avant, elle le renvoyait seule une dizaine de
+minutes plus tard, et une action déjà faite l'était deux fois. Une exception : lu pendant une tâche
+programmée ou un autre tour que le serveur lance de lui-même, il revient en attente. Un onglet qui suivait le tour en direct garde
 ces appels dans sa copie et les répare au message suivant, comme les siens : « peut-être exécuté »
 pour une écriture, un relais ou un sous-agent, mais « non exécuté » pour une action d'ordinateur,
 qui a pu partir.

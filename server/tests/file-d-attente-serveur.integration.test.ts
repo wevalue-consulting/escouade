@@ -1271,7 +1271,7 @@ describe("après un tour fini sur une question", () => {
       const answerId = `person-response:${key}`;
       const file = createFileDAttente({ database });
       await file.add(c.userId, c.channelId, words(c.threadId, "Le second"));
-      await file.add(c.userId, c.channelId, words(c.threadId, "Merci"));
+      await file.add(c.userId, c.channelId, words(c.threadId, "Merci\ufffd"));
       const claim = await file.claim(c.userId, c.channelId);
       if (!claim) throw new Error("Prise absente");
       const questions = createApprovalQuestions(
@@ -1279,7 +1279,8 @@ describe("après un tour fini sur une question", () => {
         async () => undefined,
       );
       expect(
-        await questions.respond(c.userId, key, "Le second\nMerci", {
+        // Escouade (#1928) : la file garde « � » pour ce que la personne a collé.
+        await questions.respond(c.userId, key, "Le second\nMerci\u0000", {
           inConversation: true,
           queueMessageId: claim.messageId,
         }),
@@ -1840,4 +1841,20 @@ describe("ce qui reste d'un onglet fermé", () => {
     await serveur({ file: ended }).drain.tidy();
     expect(await queued(c.threadId)).toEqual([]);
   });
+
+  for (const state of ["sent", "read"] as const)
+    test(`Escouade (#2151) : tour gardé en mémoire faute de base, la ligne d'un message « ${state} » reste jusqu'à son écriture`, async () => {
+      const c = await conversation();
+      const file = createFileDAttente({ database, inMemory: () => true });
+      await file.add(c.userId, c.channelId, words(c.threadId, "À garder"));
+      await file.claim(c.userId, c.channelId);
+      await database
+        .update(queuedMessages)
+        .set({ state, claimedAt: sql`now() - interval '3 minutes'` })
+        .where(eq(queuedMessages.threadId, c.threadId));
+      await serveur({ file, enRetard: () => true }).drain.tidy();
+      expect(await queued(c.threadId)).toMatchObject([{ state }]);
+      await serveur({ file, enRetard: () => false }).drain.tidy();
+      expect(await queued(c.threadId)).toEqual([]);
+    });
 });

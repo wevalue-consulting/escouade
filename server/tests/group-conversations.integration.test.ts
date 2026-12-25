@@ -269,6 +269,56 @@ describe("group conversations in PostgreSQL", () => {
     });
   });
 
+  test("#1928 : un caractère que Postgres refuse ne perd ni le message, ni la réponse, ni son relais", async () => {
+    const a = await person();
+    const premier = await bot(a, "Ada");
+    const second = await bot(a, "Grace");
+    const { conversations, calls } = service({
+      replies: {
+        [premier]: () => "Réponse\u0000 @Grace",
+        // En attente d'un accord, avec la conversation dans sa suite.
+        [second]: () => {
+          throw new HeadlessToolSuspension("À valider", {
+            kind: "approval",
+            approvalId: `${prefix}-refuse-accord`,
+            continuation: { messages: ["Collé\u0000"] },
+          });
+        },
+      },
+    });
+    const groupe = await conversations.create(a.id, {
+      agentIds: [premier, second],
+    });
+    const envoi = {
+      id: `${prefix}-refuse`,
+      text: "Collé\u0000",
+      agentId: premier,
+    };
+    await conversations.send(a.id, groupe.id, envoi);
+    // Le même envoi, refait après une réponse perdue, reste le même message.
+    await conversations.send(a.id, groupe.id, envoi);
+    await drain(conversations);
+    expect(calls.map((call) => call.agentId)).toEqual([premier, second]);
+    // La réponse d'une reprise, puis celle qu'un collègue IA transmet.
+    await conversations.continueWaiting(
+      `${prefix}-refuse-accord`,
+      async () => ({ replyText: "Reçu\u0000" }),
+    );
+    await conversations.announceHandoff({
+      threadId: calls[0]?.threadId ?? "",
+      actorId: a.id,
+      agentId: second,
+      text: "Transmis\u0000",
+    });
+    const { messages } = await conversations.list(a.id, groupe.id);
+    expect(messages.map(({ text, status }) => [text, status])).toEqual([
+      ["Collé\ufffd", "completed"],
+      ["Réponse\ufffd @Grace", "completed"],
+      ["Reçu\ufffd", "completed"],
+      ["Transmis\ufffd", "completed"],
+    ]);
+  });
+
   test("le changement de service pendant la réponse arrête sa publication et le tour du collègue suivant", async () => {
     const a = await person();
     const premier = await bot(a, "Ada");
@@ -1107,7 +1157,8 @@ describe("group conversations in PostgreSQL", () => {
       replies: {
         [ada]: (input) =>
           String(input.userMessage?.content).includes("everyone")
-            ? "From your notes: the launch slipped."
+            ? // Escouade (#1928) : un caractère que Postgres refuse ne bloque pas la demande d'accord.
+              "From your notes: the launch slipped.\u0000"
             : "All quiet.",
       },
       privateShare,
@@ -1141,6 +1192,9 @@ describe("group conversations in PostgreSQL", () => {
     expect(held).toMatchObject({ agentId: ada, status: "waiting", text: "" });
     expect(JSON.stringify(seen)).not.toContain("launch slipped");
 
+    expect(JSON.stringify(opened)).toContain("slipped.\ufffd");
+    expect(JSON.stringify(opened)).not.toContain("\\u0000");
+
     decision = "approved";
     await conversations.continueWaiting(`${prefix}-share`, async () => {
       throw new Error("a held reply is shown, not re-run");
@@ -1148,7 +1202,7 @@ describe("group conversations in PostgreSQL", () => {
     const after = await conversations.list(teammate.id, channel.id);
     expect(after.messages.at(-1)).toMatchObject({
       status: "completed",
-      text: "From your notes: the launch slipped.",
+      text: "From your notes: the launch slipped.\ufffd",
     });
   });
   /*

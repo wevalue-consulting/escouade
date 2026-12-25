@@ -16,6 +16,8 @@ import {
   type AgentChannel,
   type ChannelPage,
   channelKeys,
+  channelQueueQueryOptions,
+  QUEUE_REREAD_WHILE_WORKING_MS,
 } from "@/lib/channels/queries";
 import { queryClient } from "@/query-client";
 
@@ -81,6 +83,8 @@ let stopRequests: string[] = [];
 let beatsHeard: string[] = [];
 /** Escouade (#427) : les signaux du tour reçus, dans l'ordre, avec le nom du tour qu'ils disent. */
 let turnSignalsHeard: { said: string; turn: unknown }[] = [];
+/** Escouade (#2151) : la file que le serveur rend, quand un essai la lit. */
+let queueAnswer: object | null = null;
 /** The open stream of a stalled run, for the stop that ends it. */
 let stalled: {
   input: RunAgentInput;
@@ -318,6 +322,8 @@ beforeAll(() => {
         turnSignalsHeard.push({ said: "bat", turn: body.turn });
         return new NativeResponse(null, { status: 204 });
       }
+      if (queueAnswer && /\/api\/channels\/[^/]+\/queue$/.test(url.pathname))
+        return NativeResponse.json(queueAnswer);
       if (url.pathname === "/api/voice/sessions")
         return NativeResponse.json({ sessions: [], nextCursor: null });
       const thread = url.pathname.match(/\/threads\/([^/]+)\/messages$/);
@@ -343,6 +349,7 @@ afterEach(() => {
   stopRequests = [];
   beatsHeard = [];
   turnSignalsHeard = [];
+  queueAnswer = null;
   replayStallsAfter = null;
   stalled = null;
   stepsRun = 0;
@@ -586,6 +593,29 @@ test("Escouade (#427) : a turn in flight beats every 30 seconds, so the server k
  */
 const TOO_LONG =
   "Albert turned down the request because this conversation is too long for the model. Start a new conversation, then try again.";
+test("Escouade (#2151) : a turn the server could not save is said on screen, and the notice goes once it is saved", async () => {
+  queueAnswer = { messages: [], working: false, nonEnregistre: true };
+  const view = open();
+  await view.findByText(/Your latest messages aren't saved yet/);
+  // Relue d'elle-même tant que ce n'est pas enregistré.
+  const interval = channelQueueQueryOptions(channel.id).refetchInterval;
+  if (typeof interval !== "function") throw new Error("relecture fixe");
+  expect(
+    interval({
+      state: { data: queueAnswer },
+    } as Parameters<typeof interval>[0]),
+  ).toBe(QUEUE_REREAD_WHILE_WORKING_MS);
+  queueAnswer = { messages: [], working: false };
+  await queryClient.invalidateQueries({
+    queryKey: channelKeys.queue(channel.id),
+  });
+  await waitFor(() =>
+    expect(
+      view.queryByText(/Your latest messages aren't saved yet/),
+    ).toBeNull(),
+  );
+});
+
 test.each([
   [
     "a topic",

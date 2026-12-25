@@ -30,6 +30,7 @@ import { chaineCourante, chaineDesProps } from "../agents/chaine";
 import { sourceThreadId } from "../agents/source-thread";
 import type { AuditEventInput, AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
+import { pourPostgres } from "../db/caracteres-refuses";
 import type { Database } from "../db/client";
 import type { MailReceipt } from "./mail";
 import {
@@ -929,7 +930,12 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
     ...(origin && origin !== continuation.threadId
       ? { sourceThreadId: origin }
       : {}),
-    continuation,
+    /*
+     * Escouade (#1928) : la suite porte toute la conversation, et un seul caractère que Postgres
+     * refuse y empêchait toute demande, et toute attente écrite sur elle. Pas les arguments de
+     * l'action : l'empreinte est la leur.
+     */
+    continuation: pourPostgres(continuation),
     runId: continuation.runId,
     threadId: continuation.threadId,
     toolCallId: continuation.toolCallId,

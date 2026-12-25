@@ -47,6 +47,8 @@ export type ServerQueue = {
   read?: readonly string[];
   /** Le serveur sait qu'un tour tourne : celui de cet onglet, d'un autre, ou du serveur. */
   working: boolean;
+  /** Escouade (#2151) : le serveur n'a pas encore pu enregistrer le dernier tour. Il réessaie. */
+  nonEnregistre?: true;
   /** Les lignes prises ne se retirent plus. La file relue dira si elles lui sont revenues. */
   reconciling?: boolean;
   /** Met un message en attente. Lève sur un refus, que la zone de saisie dit en rendant les mots. */
@@ -298,6 +300,7 @@ export function useServerQueue(
     messages,
     read,
     working: queue.data.working,
+    ...(queue.data.nonEnregistre && { nonEnregistre: true }),
     ...(queue.data.confirmation && { confirmation: queue.data.confirmation }),
     reconciling: queue.data.messages.some((m) => m.state === "sent"),
     add: async (draft) => {

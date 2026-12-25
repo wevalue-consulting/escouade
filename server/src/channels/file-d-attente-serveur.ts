@@ -66,9 +66,11 @@ import type { ChannelStore } from "./routes";
  * - **Ce qui reste en base.** Une ligne prise dont le message est déjà dans l'historique (l'onglet a
  *   été fermé avant de le dire) s'efface ici. Une ligne prise depuis {@link STALE_CLAIM_MS} sans
  *   que son message soit dans l'historique ni que le fil travaille (l'onglet a été fermé entre la
- *   prise et le tour) revient en attente ; pas tant qu'un run de ce processus tourne dans ce fil (un
- *   onglet fermé dont le run continue ici), et elle s'efface si ce run a déjà mis son message dans
- *   le fil, en mémoire avant la base.
+ *   prise et le tour) revient en attente. Un tour commencé a déjà son message dans l'historique
+ *   (`runtime/tour-commence.ts`, #2050) : coupé par un arrêt du serveur, il ne repart pas. Rien ne
+ *   revient non plus tant qu'un run de ce processus tourne dans ce fil (un onglet fermé dont le run
+ *   continue ici), et la ligne s'efface si ce run a déjà mis son message dans le fil, en mémoire avant
+ *   la base.
  * - **Un message lu entre deux pas** (#428, `remiseEntreDeuxPas`) : une fois le tour fini, son texte
  *   est dans l'historique, à sa place, et sa ligne s'efface ici. Lu depuis {@link STALE_CLAIM_MS}
  *   sans être dans l'historique ni que le fil travaille, il revient en attente et part au tour
@@ -254,6 +256,11 @@ export type FileServeurDeps = {
   file: FileDAttente;
   /** Vrai quand une exécution tourne dans ce fil, dans ce processus. */
   running: (threadId: string) => boolean;
+  /**
+   * Escouade (#2151) : vrai quand le dernier tour du fil n'est qu'en mémoire. La ligne d'un message
+   * qu'il porte est alors sa seule trace en base : elle reste jusqu'à ce que le tour soit écrit.
+   */
+  enRetard?: (threadId: string) => boolean;
   /** Le collègue IA de la conversation, quand elle en a un seul. */
   agentOf: (channelId: string) => Promise<string | null>;
   openQuestion: (thread: QueueThread) => Promise<OpenQuestion | null>;
@@ -467,6 +474,8 @@ export async function reserveQueuedTurn(
 export function createFileServeur(deps: FileServeurDeps) {
   const { database, file } = deps;
   const log = deps.log ?? ((entry) => console.error(JSON.stringify(entry)));
+  const occupe = (threadId: string) =>
+    deps.running(threadId) || deps.enRetard?.(threadId) === true;
   /** Les tours de la file que ce processus fait tourner, par fil. */
   const turns = new Map<string, Promise<void>>();
 
@@ -489,7 +498,7 @@ export function createFileServeur(deps: FileServeurDeps) {
       .where(and(eq(queuedMessages.state, "sent"), abandoned));
     for (const { messageId, ...thread } of stale) {
       // Un run de ce processus la porte peut-être encore : il l'écrira dans le fil en finissant.
-      if (!messageId || deps.running(thread.threadId)) continue;
+      if (!messageId || occupe(thread.threadId)) continue;
       // Effacée si son message est déjà dans le fil, sinon rendue à sa place ; l'onglet encore
       // ouvert, sur cet appareil ou un autre, la revoit (`announce`).
       await file.afterFailure(thread, messageId, "same", abandoned);
@@ -535,7 +544,7 @@ export function createFileServeur(deps: FileServeurDeps) {
     }
     for (const { thread, written, lost: absent } of byThread.values()) {
       // Un run de ce processus tourne encore dans ce fil : son tour n'est pas fini.
-      if (deps.running(thread.threadId)) continue;
+      if (occupe(thread.threadId)) continue;
       // Fini, son message dans la mémoire du runner mais pas encore en base : il est parti.
       const lost: string[] = [];
       for (const id of absent)

@@ -528,8 +528,10 @@ const durableRunner = await PostgresAgentRunner.create({
   maxThreads: 1_000,
   maxRunsPerThread: 100,
   maxBytes: 512 * 1024 ** 2,
+  // Escouade (#2012) : le verrou d'instance est tenu, aucun autre serveur n'a de tour en cours.
+  direLesToursCoupes: true,
 });
-viderAvantSortie = () => durableRunner.flush();
+viderAvantSortie = () => durableRunner.viderAvantArret();
 const productTelemetry = await createProductTelemetry({
   privacyKey: config.keyEncryptionKey,
   deploymentId: config.deploymentId,
@@ -1900,8 +1902,13 @@ const modelChoices = createModelChoices({
 const runsInThisProcess = (threadId: string) =>
   durableRunner.locks.blocks(threadId, "") ||
   ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
+// L'arrêt du serveur arrête aussi les tours de la file en cours (`pass`).
+const queueStop = new AbortController();
 const fileDAttente = createFileDAttente({
   database,
+  // Escouade (#2151) : le dernier tour n'est pas encore en base, et la conversation le dit.
+  enRetard: (threadId) => durableRunner.enRetard(threadId),
+  arret: () => queueStop.signal.aborted,
   running: runsInThisProcess,
   // Un run fini est dans la mémoire du runner avant que son instantané soit écrit en base.
   inMemory: (threadId, messageId) =>
@@ -1911,6 +1918,10 @@ const fileDAttente = createFileDAttente({
         (message) => (message as { id?: unknown }).id === messageId,
       ) === true,
 });
+durableRunner.arretEnCours = () => queueStop.signal.aborted;
+durableRunner.surRetard = (threadId) => {
+  void fileDAttente.announceThread(threadId).catch(() => undefined);
+};
 
 /**
  * Escouade (#429) : les réactions des collègues IA sur les messages de la personne, servies par
@@ -2957,6 +2968,7 @@ const fileServeur = createFileServeur({
   database,
   file: fileDAttente,
   running: runsInThisProcess,
+  enRetard: (threadId) => durableRunner.enRetard(threadId),
   agentOf: channelBotOf(database),
   ...answersFromQueue(queueQuestions),
   runTurn: queueTurn({
@@ -2968,8 +2980,6 @@ const fileServeur = createFileServeur({
   // Escouade (#645) : rien ne part au nom d'une personne écartée.
   ecart: ecartDeLaPersonne,
 });
-// L'arrêt du serveur arrête aussi les tours de la file en cours (`pass`).
-const queueStop = new AbortController();
 const queueSweep = repeatAfterEach(async () => {
   await fileServeur.pass(queueStop.signal).catch((error) =>
     console.error(
@@ -3876,7 +3886,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     for (const sweep of deliverySweeps) sweep.stop();
     void Promise.allSettled([
       // Les conversations terminées sont écrites en base avant de partir (THREAD_STORE=postgres).
-      durableRunner?.flush() ?? Promise.resolve(),
+      durableRunner?.viderAvantArret() ?? Promise.resolve(),
       productTelemetry.flush(),
       channelActivityListener.stop(),
       policyListener.stop(),
