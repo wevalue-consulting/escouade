@@ -88,6 +88,8 @@ export type ChannelWork =
 
 /** A channel plus what the roster renders about it. */
 export type ChannelSummary = AgentChannel & {
+  /** Escouade (#2202) : le tour qui a dit le dernier message, quand la socket l'a annoncé. */
+  tour?: string;
   /**
    * What the conversation is called, or null: the name its owner gave it, else a few words the
    * server wrote about it. The roster falls back to `opening`, then `name`.

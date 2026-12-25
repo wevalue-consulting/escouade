@@ -461,6 +461,8 @@ export type ChannelStore = {
        * portent une phrase neutre (`apercu.ts`).
        */
       partage?: true;
+      /** Escouade (#2202) : le tour qui a dit ce texte. La page qui l'a lancé le reconnaît. */
+      tour?: string;
       /** Enrich this source's preview at the same timestamp only while this text still matches. */
       enrichFrom?: string;
       /** File du serveur : le départ et l'activité sont validés ensemble (#1139). */
@@ -1751,6 +1753,7 @@ export function createChannelStore(
               ...(activity.agentId !== null
                 ? {
                     firstLine: firstPlainLine(text, MAX_ACTIVITY_GRAPHEMES),
+                    ...(source?.tour ? { tour: source.tour } : {}),
                   }
                 : {}),
             };

@@ -1,3 +1,4 @@
+import { TOUR_ARRETE, TOUR_EN_ECHEC } from "@openbot/shared/apercu-du-tour";
 import { APERCU_NON_PARTAGE } from "@openbot/shared/conversation-title";
 import type { QueryClient } from "@tanstack/react-query";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
@@ -103,10 +104,13 @@ const busy = new Set<string>();
 const announced = new Set<string>();
 const ANNOUNCED_KEPT = 200;
 
+/** Escouade (#1859, #2202) : les phrases du serveur, les mêmes pour tous les tours. */
+const PHRASES_FIXES = new Set([APERCU_NON_PARTAGE, TOUR_ARRETE, TOUR_EN_ECHEC]);
+
 const wordsKey = (activity: ChannelActivityEvent) => {
   const words = activity.firstLine ?? activity.lastMessage ?? "";
-  // Escouade (#1859) : la phrase neutre est la même pour tous les messages. Son heure les distingue.
-  const at = words === APERCU_NON_PARTAGE ? activity.lastMessageAt : "";
+  // Leur heure les distingue : un deuxième échec se dit aussi.
+  const at = PHRASES_FIXES.has(words) ? activity.lastMessageAt : "";
   return `${activity.channelId}\u0000${activity.lastMessageAgentId}\u0000${words}\u0000${at}`;
 };
 

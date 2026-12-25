@@ -89,6 +89,8 @@ export type ChannelActivityEvent = {
    * server older than this.
    */
   firstLine?: string;
+  /** Escouade (#2202) : le tour qui a dit ce message : la page qui l'a lancé l'a déjà à l'écran. */
+  tour?: string;
   /**
    * What the channel is called now: a newly written summary, or a rename. Null when a cleared name
    * leaves it with no summary yet. Absent on an ordinary activity event.
@@ -245,7 +247,8 @@ export function applyChannelEvent(
 
   // Preserve object identity for unchanged rows so memoized rows do not re-render.
   const next = page.channels.slice();
-  next[index] = { ...previous, ...activity };
+  // Le tour est celui de ce message, ou d'aucun : jamais celui du précédent (#2202).
+  next[index] = { ...previous, tour: undefined, ...activity };
   next.sort(byRecency);
 
   // An event that changes nothing visible, a duplicate, or a report the server ignored as stale,

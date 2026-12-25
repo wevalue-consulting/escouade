@@ -32,6 +32,8 @@ export type ChannelActivityEvent = {
    * OpenBot is out of sight. `lastMessage` runs every line into one. Only on a Bot's message.
    */
   firstLine?: string;
+  /** Escouade (#2202) : le tour d'une page qui a dit ce message. Cette page l'a déjà à l'écran. */
+  tour?: string;
   /**
    * What the conversation is called now, on its own event: the sweep's summary, written seconds after
    * the activity it follows, or a rename. Null when a cleared name leaves it with no summary yet.

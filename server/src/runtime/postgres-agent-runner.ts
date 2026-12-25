@@ -62,6 +62,7 @@ type AppendRun = (
 /** Escouade (#2202) : un tour lancé par une page, tel qu'il a fini. */
 export type TourDuNavigateur = {
   threadId: string;
+  runId: string;
   /** La personne de la conversation. */
   ownerId: string;
   agentId: string;
@@ -1162,6 +1163,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       if (this.#duNavigateur.get(agent) !== run.runId) return;
       const tour: TourDuNavigateur = {
         threadId: thread.threadId,
+        runId: run.runId,
         ownerId: thread.ownerId,
         agentId: run.agentId,
         messages: duTour,

@@ -14,6 +14,8 @@ import { decodeEntities } from "../responsibilities/email";
 import type { TourDuNavigateur } from "../runtime/postgres-agent-runner";
 import { ChannelNotFoundError, type ChannelStore } from "./routes";
 
+const RUN_ID_MAX = 64;
+
 /**
  * Escouade (#2202) : L'APERÇU ET LE « NON LU » D'UN TOUR LANCÉ PAR UNE PAGE, ÉCRITS PAR LE SERVEUR.
  *
@@ -60,6 +62,11 @@ export function createApercuDuTour(deps: {
         await deps.actorFor(tour.ownerId),
         conversation.id,
         { text, agentId: tour.agentId, at: tour.fini },
+        {
+          id: `tour:${tour.runId}`,
+          // Choisi par la page, et porté par une annonce que Postgres borne : au-delà, sans lui.
+          ...(tour.runId.length <= RUN_ID_MAX ? { tour: tour.runId } : {}),
+        },
       );
     } catch (error) {
       // Quittée ou supprimée pendant le tour : plus personne à prévenir.

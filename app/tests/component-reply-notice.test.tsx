@@ -9,6 +9,7 @@ import {
 import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { runReply } from "@openbot/shared/run-reply";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -27,7 +28,6 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
-import { runReply } from "@/lib/channels/run-reply";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { OPENBOT_UI } from "@/lib/copilot/a2ui";
 import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
@@ -425,7 +425,12 @@ async function serve(url: URL, request: Request): Promise<Response> {
     if (body.messages.at(-1)?.role !== "tool") await arrive;
     const events = runEvents(body);
     // Escouade (#2202): the server writes the turn's line once it has stored the turn.
-    const said = runReply(stored, new Set(body.messages.map(({ id }) => id)));
+    const said = runReply(stored, new Set(body.messages.map(({ id }) => id)), {
+      titreDe: (name) =>
+        GALLERY_COMPONENTS.find((each) => each.name === name)?.title,
+      titreDuHtml: (html) => /<h2>(.*?)<\/h2>/.exec(html)?.[1] ?? null,
+      sansTitre: "Drew something",
+    });
     if (said) {
       written.push({ agentId: BOT, text: said.text });
       setTimeout(() =>
@@ -436,6 +441,7 @@ async function serve(url: URL, request: Request): Promise<Response> {
           lastMessageAt: new Date().toISOString(),
           lastMessageAgentId: BOT,
           firstLine: said.text,
+          tour: body.runId,
         }),
       );
     }
