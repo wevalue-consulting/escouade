@@ -256,6 +256,11 @@ export type FileServeurDeps = {
   file: FileDAttente;
   /** Vrai quand une exécution tourne dans ce fil, dans ce processus. */
   running: (threadId: string) => boolean;
+  /**
+   * Escouade (#2151) : vrai quand le dernier tour du fil n'est qu'en mémoire. La ligne d'un message
+   * qu'il porte est alors sa seule trace en base : elle reste jusqu'à ce que le tour soit écrit.
+   */
+  enRetard?: (threadId: string) => boolean;
   /** Le collègue IA de la conversation, quand elle en a un seul. */
   agentOf: (channelId: string) => Promise<string | null>;
   openQuestion: (thread: QueueThread) => Promise<OpenQuestion | null>;
@@ -469,6 +474,8 @@ export async function reserveQueuedTurn(
 export function createFileServeur(deps: FileServeurDeps) {
   const { database, file } = deps;
   const log = deps.log ?? ((entry) => console.error(JSON.stringify(entry)));
+  const occupe = (threadId: string) =>
+    deps.running(threadId) || deps.enRetard?.(threadId) === true;
   /** Les tours de la file que ce processus fait tourner, par fil. */
   const turns = new Map<string, Promise<void>>();
 
@@ -491,7 +498,7 @@ export function createFileServeur(deps: FileServeurDeps) {
       .where(and(eq(queuedMessages.state, "sent"), abandoned));
     for (const { messageId, ...thread } of stale) {
       // Un run de ce processus la porte peut-être encore : il l'écrira dans le fil en finissant.
-      if (!messageId || deps.running(thread.threadId)) continue;
+      if (!messageId || occupe(thread.threadId)) continue;
       // Effacée si son message est déjà dans le fil, sinon rendue à sa place ; l'onglet encore
       // ouvert, sur cet appareil ou un autre, la revoit (`announce`).
       await file.afterFailure(thread, messageId, "same", abandoned);
@@ -537,7 +544,7 @@ export function createFileServeur(deps: FileServeurDeps) {
     }
     for (const { thread, written, lost: absent } of byThread.values()) {
       // Un run de ce processus tourne encore dans ce fil : son tour n'est pas fini.
-      if (deps.running(thread.threadId)) continue;
+      if (occupe(thread.threadId)) continue;
       // Fini, son message dans la mémoire du runner mais pas encore en base : il est parti.
       const lost: string[] = [];
       for (const id of absent)

@@ -218,11 +218,31 @@ test.each(["propre", "brutal"] as const)(
 );
 
 test.each([
-  ["de l'onglet", "brutal"],
-  ["de la file", "propre"],
+  ["de l'onglet", "brutal", 0],
+  ["de la file", "propre", 0],
+  ["de la file", "propre", 1],
 ] as const)(
-  "un message lu entre deux étapes d'un tour %s, arrêt %s : il reste dans la conversation, et ne repart pas",
-  async (tour, arret) => {
+  "un message lu entre deux étapes d'un tour %s, arrêt %s, %d autre conversation en retard : il reste dans la conversation, et ne repart pas",
+  async (tour, arret, enRetard) => {
+    // Escouade (#2151) : son écriture refaite à l'arrêt laisse au tour interrompu le temps de finir.
+    if (enRetard) {
+      await sql.unsafe(`
+        create table if not exists refuses (id text);
+        create or replace function refuser() returns trigger language plpgsql as $$ begin
+          if new.run_id not like 'tour-commence:%' and exists (select 1 from refuses where id = new.thread_id) then
+            raise exception 'disque plein' using errcode = '53100';
+          end if;
+          return new;
+        end $$;
+        create or replace trigger refuser before insert on local_thread_runs
+          for each row execute function refuser();`);
+      const autre = await sujet();
+      await sql`insert into refuses values (${autre.threadId})`;
+      finir = true;
+      await envoyer(autre.threadId, "Autre.");
+      finir = false;
+      etapes.length = 0;
+    }
     const canal = await sujet();
     avantLaPremiere = () => mettreEnFile(canal);
     if (tour === "de l'onglet") void envoyer(canal.threadId, "Commence.");
@@ -234,6 +254,7 @@ test.each([
     expect(JSON.stringify(etapes[1]?.messages)).toContain(
       "Crée le suivi du dossier.",
     );
+    if (enRetard) await sql`delete from refuses`;
     await (arret === "propre" ? serveur.stop() : serveur.tuer());
     avantLaPremiere = async () => undefined;
     finir = true;

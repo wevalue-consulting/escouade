@@ -659,7 +659,10 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * tient cet agent jusqu'après `appendRun`, où l'écriture le relit. Une `WeakMap` : rien ne reste
    * d'un run que le store n'écrit pas.
    */
-  readonly #sent = new WeakMap<object, SentMessages & { runId: string }>();
+  readonly #sent = new WeakMap<
+    object,
+    SentMessages & { runId: string; marque?: boolean }
+  >();
   /**
    * Escouade (#1928) : les runs dont l'écriture a échoué, dans leur ordre. La prochaine écriture de
    * la conversation les écrit aussi : ses messages sont dans l'instantané, pas leurs événements, que
@@ -670,6 +673,14 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   readonly #retards: ToursEnRetard;
   /** Appelé quand une conversation cesse d'être enregistrée, ou l'est de nouveau. */
   surRetard: ((threadId: string) => void) | undefined;
+  /** Escouade (#2151) : vrai quand le serveur s'arrête, et interrompt lui-même les tours de la file. */
+  arretEnCours: (() => boolean) | undefined;
+  /**
+   * Escouade (#2151) : les conversations dont l'arrêt du serveur a interrompu le tour. Ce tour ne
+   * s'écrit pas : sa marque reste, et le démarrage suivant dit la coupure et garde les messages lus
+   * (`direLesToursCoupes`). Écrit comme fini, il effacerait la marque, et un message lu repartirait.
+   */
+  readonly #coupes = new WeakSet<EventStore>();
   readonly #persist: Persist;
   readonly #uninstallLoader: () => void;
 
@@ -948,7 +959,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    */
   #garderLaDemande(
     request: Parameters<InMemoryAgentRunner["run"]>[0],
-    sent: SentMessages,
+    sent: SentMessages & { marque?: boolean },
   ) {
     const { threadId } = request;
     const thread = ɵGLOBAL_STORE.peek(threadId);
@@ -981,6 +992,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       // La base a maintenant ce message : à la fin, le tour ne doit pas passer pour un « Régénérer »,
       // qui ne renvoie que des messages connus.
       if (garde?.ajoutes) sent.mayCut = false;
+      if (garde) sent.marque = true;
       // Née de ce tour, la conversation en base est bien celle de la mémoire.
       if (garde?.nouvelle) this.#fromBase.add(thread);
     });
@@ -1035,9 +1047,12 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * un changement (le Stop d'une personne, sur le navigateur et sur un tour sans navigateur).
    */
   override stop(request: Parameters<InMemoryAgentRunner["stop"]>[0]) {
-    const agent = (
-      ɵGLOBAL_STORE.peek(request.threadId) as { agent?: unknown } | undefined
-    )?.agent as { abortRun: () => void } | null | undefined;
+    const store = ɵGLOBAL_STORE.peek(request.threadId);
+    if (store?.isRunning && this.arretEnCours?.()) this.#coupes.add(store);
+    const agent = (store as { agent?: unknown } | undefined)?.agent as
+      | { abortRun: () => void }
+      | null
+      | undefined;
     if (!agent || typeof agent.abortRun !== "function")
       return super.stop(request);
     const own = Object.hasOwn(agent, "abortRun");
@@ -1290,16 +1305,21 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const snapshot = [...thread.messagesSnapshot];
     const ownerId = thread.ownerId;
     let dejaRatee = false;
+    const coupe = this.#coupes.has(thread);
     const ecrire = async (): Promise<void> => {
       if (this.#purged.has(threadId)) return;
       await this.#retards.dAbord(threadId, thread);
+      // Sans marque, la base n'a rien de ce tour : il s'écrit, même interrompu.
+      if (coupe && received?.marque) return;
       const fromBase = this.#fromBase.has(thread);
       const missed = this.#missedOf(thread);
       /** Escouade (#2151) : une écriture refaite tient son propre run pour manqué, comme les autres. */
       const refaite = missed.includes(run);
       /** Un autre tour court déjà, sa demande et sa marque en base : cette écriture n'y touche pas. */
       const pendantUnTour =
-        dejaRatee && ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
+        dejaRatee &&
+        (ɵGLOBAL_STORE.peek(threadId)?.isRunning === true ||
+          this.#coupes.has(thread));
       let abandoned: AbandonedRun[] = [];
       let partial = false;
       let ownedBy: string | undefined;

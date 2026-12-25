@@ -1918,6 +1918,7 @@ const fileDAttente = createFileDAttente({
         (message) => (message as { id?: unknown }).id === messageId,
       ) === true,
 });
+durableRunner.arretEnCours = () => queueStop.signal.aborted;
 durableRunner.surRetard = (threadId) => {
   void fileDAttente.announceThread(threadId).catch(() => undefined);
 };
@@ -2967,6 +2968,7 @@ const fileServeur = createFileServeur({
   database,
   file: fileDAttente,
   running: runsInThisProcess,
+  enRetard: (threadId) => durableRunner.enRetard(threadId),
   agentOf: channelBotOf(database),
   ...answersFromQueue(queueQuestions),
   runTurn: queueTurn({
