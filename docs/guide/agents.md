@@ -442,8 +442,7 @@ conversation (#505). Si vous changez de modèle avant de réessayer, la nouvelle
 avec le modèle choisi.
 
 Après l'échec d'un message envoyé depuis la zone de saisie, vos mots y reviennent aussi : vous
-pouvez les modifier et les renvoyer comme un nouveau message. Pas après une coupure de la liaison,
-tant que le serveur a votre message ([Une coupure pendant une réponse](#une-coupure-pendant-une-réponse)).
+pouvez les modifier et les renvoyer comme un nouveau message.
 
 ### Lui écrire pendant qu'il travaille
 
@@ -645,7 +644,8 @@ le retour du réseau, un envoi qui échoue n'est pas dit, et le message est perd
 votre envoi, votre message a pu arriver quand même. Il reste dans la conversation, et la page demande au
 serveur ce qu'il a reçu dès que celui-ci répond de nouveau (#2117). Cela vaut aussi quand votre appareil
 se croit en ligne : un VPN qui tombe, un serveur qui redémarre (#1625). L'écran ne montre jamais le texte
-anglais du navigateur.
+anglais du navigateur. Après une coupure, vos mots ne reviennent dans la zone de saisie que si le serveur
+n'a pas votre message.
 
 | Ce que dit l'écran | Ce qui se passe |
 |---|---|
