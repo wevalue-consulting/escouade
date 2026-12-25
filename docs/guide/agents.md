@@ -638,18 +638,34 @@ réseau le perd. Si l'envoi échoue au retour du réseau, l'erreur s'affiche au-
 saisie et vos mots y reviennent. **Limite connue** : si vous avez quitté le groupe entre l'envoi et
 le retour du réseau, un envoi qui échoue n'est pas dit, et le message est perdu (#556).
 
-Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
-**Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le
-serveur pendant la coupure. S'il y a agi, Réessayer le voit dans la conversation enregistrée et ne
-relance rien (voir plus haut). S'il n'a fait qu'écrire une réponse, la relance la remplace par une
-nouvelle.
+#### Une coupure pendant une réponse
 
-Votre appareil peut aussi se croire en ligne alors que le serveur ne répond plus : un VPN qui tombe,
-un serveur qui redémarre. Si votre demande ne part pas, ou si la réponse s'interrompt en chemin, la
-phrase sous votre message dit que le serveur n'a pas pu être joint et que la réponse n'est pas
-arrivée. Vérifiez votre connexion, puis utilisez **Réessayer** (#1625). Le début de réponse déjà
-affiché est remplacé par la nouvelle. L'écran ne montre jamais le texte anglais du navigateur
-(« Failed to fetch », « network error »).
+**Disponible.** Si la liaison avec le serveur se coupe pendant qu'un collègue IA répond, ou juste après
+votre envoi, votre message a pu arriver quand même. Il reste dans la conversation, et la page demande au
+serveur ce qu'il a reçu dès que celui-ci répond de nouveau (#2117). Cela vaut aussi quand votre appareil
+se croit en ligne : un VPN qui tombe, un serveur qui redémarre (#1625). L'écran ne montre jamais le texte
+anglais du navigateur. Après une coupure, vos mots ne reviennent dans la zone de saisie que si le serveur
+n'a pas votre message.
+
+| Ce que dit l'écran | Ce qui se passe |
+|---|---|
+| « La connexion a été coupée. Votre message est peut-être déjà arrivé : ne le renvoyez pas. … » | Personne ne sait encore. Gardez la page ouverte. Ce que vous écrivez en attendant reste intact, et part ensuite comme un message à part. |
+| « Votre message est bien arrivé. La réponse continue et s'affiche ici. » | Le collègue IA a continué sans votre écran. La réponse se complète sous vos yeux, sans recharger. Vous pouvez l'arrêter. |
+| Rien de plus, la réponse entière | Elle a fini pendant la coupure. |
+| « Votre message n'est pas arrivé au serveur. … » | Rien n'a été fait. Vos mots et vos pièces jointes reviennent dans la zone de saisie, devant ce que vous aviez écrit depuis : relisez, puis envoyez, ou utilisez **Réessayer**. |
+| « Le serveur n'a gardé ni votre message ni la réponse. … » | Il s'est arrêté pendant la réponse. Vérifiez ce que le collègue IA avait commencé, par exemple dans l'application où il écrivait, avant de renvoyer vos mots, revenus dans la zone de saisie. |
+| « Votre nouvelle tentative n'est pas arrivée au serveur : … » | Votre clic sur **Réessayer** s'est perdu. L'ancienne réponse est toujours là, et **Réessayer** aussi. |
+| « Le serveur n'a pas gardé la nouvelle réponse. … » | Il s'est arrêté après votre clic sur **Réessayer**. L'ancienne réponse revient. Vérifiez ce que le collègue IA avait commencé avant de réessayer. |
+| « Impossible de vérifier si votre message est arrivé : … » | Le serveur répond, mais par des erreurs. Copiez votre message dans la conversation, puis rechargez-la pour le voir. Vous pouvez aussi écrire la suite : votre message part avec elle, une seule fois. Rechargez d'abord si vous le pouvez : sinon, le collègue IA ne reçoit que le début de réponse affiché, et non la réponse entière. |
+| « Une partie de cette réponse n'est pas arrivée. … » | Votre message est arrivé, mais la réponse s'est arrêtée avant la fin, par exemple sur une étape que votre page devait faire. Demandez au collègue IA de continuer. |
+
+La réponse « pas arrivé » vient quelques secondes après le retour du réseau : la page pose la question
+deux fois, à trois secondes d'écart, pour ne pas dire perdu un message que le serveur vient de recevoir.
+Sans réseau, elle attend aussi longtemps qu'il le faut. Un serveur qui redémarre a environ trois minutes
+pour revenir ; après cinq réponses d'une autre erreur, une dizaine de secondes, la page renonce à vérifier
+et vous rend la main.
+Si vous rechargez ou quittez la conversation avant de savoir, la page vous demande de confirmer : un
+message qui n'est pas arrivé serait perdu. Dans un groupe, la page ne fait pas encore cette vérification.
 
 ### Au chargement
 

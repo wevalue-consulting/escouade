@@ -317,8 +317,9 @@ for (const failure of ["offline", "fails"] as const)
     const view = open();
     const user = await send(view, "Rédige la note");
 
-    // The failure put the words back, and offers Retry beside the request.
-    await view.findByRole("button", { name: "Retry" });
+    // The failure put the words back, and offers Retry beside the request. After a cut, the server is
+    // asked twice first, three seconds apart, whether it has the request (#2117).
+    await view.findByRole("button", { name: "Retry" }, { timeout: 10_000 });
     await waitFor(() => expect(words(view)).toBe("Rédige la note"));
 
     await retry(view);
@@ -337,7 +338,7 @@ for (const failure of ["offline", "fails"] as const)
     await send(view, "Ajoute le budget");
     await waitFor(() => expect(runs).toHaveLength(3));
     expect(requests(runs[2])).toEqual(["Rédige la note", "Ajoute le budget"]);
-  });
+  }, 20_000);
 
 test("words changed after the failure stay in the box when Retry runs the request", async () => {
   plans = ["fails", "answers"];

@@ -21,7 +21,6 @@ import {
   channelKeys,
 } from "@/lib/channels/queries";
 import { setLocale } from "@/lib/i18n";
-import { PRODUCT } from "@/lib/product-name";
 import { queryClient } from "@/query-client";
 
 /**
@@ -48,9 +47,17 @@ const channel: AgentChannel = {
 const REQUEST = "Draft the committee note";
 const PART = "The note starts";
 const ANSWER = "Here is the note for the committee.";
-const UNREACHABLE = `${PRODUCT} couldn't reach its server, so the answer couldn't reach you. Check your connection, then try again.`;
-const OFFLINE =
-  "You're offline, so the answer couldn't reach you. Try again once you're back online.";
+/** What the turn says once the server has answered: it never had the request (#2117). */
+const NOT_RECEIVED =
+  "Your message didn't reach the server. If it's back in the message box, it's in front of anything you wrote since, so read it over before you send.";
+/** The server has the request, and its answer stopped part way. */
+const PART_MISSING =
+  "Part of this answer didn't come through. Open the conversation again, or ask the Bot to carry on.";
+/** Until the server answers, nobody knows whether the request arrived. */
+const NOT_KNOWN_YET =
+  "The connection was cut. Your message may already have arrived, so don't send it again. This will be checked as soon as the server answers.";
+/** The server is asked twice, three seconds apart, before a request is said not to have arrived. */
+const ASKED_TWICE = { timeout: 10_000 };
 
 type RunPlan =
   /** The server cannot be reached: `fetch` itself fails, before any event. */
@@ -277,8 +284,12 @@ for (const said of [
     const view = open();
     await send(view, REQUEST);
 
-    const stopped = await view.findByTestId("transcript-stopped");
-    expect(stopped.textContent).toBe(UNREACHABLE);
+    const stopped = await view.findByTestId(
+      "transcript-stopped",
+      {},
+      ASKED_TWICE,
+    );
+    expect(stopped.textContent).toBe(NOT_RECEIVED);
     expect(view.container.textContent).not.toContain(said);
     // The browser's own words go to the console, for whoever is looking for the cause.
     expect(warned).toContainEqual(["The turn was cut off on its way.", said]);
@@ -296,7 +307,7 @@ for (const said of [
     expect(runs).toHaveLength(1);
     expect(requests(runs[0])).toEqual([REQUEST]);
     expect(view.queryByTestId("transcript-stopped")).toBeNull();
-  });
+  }, 20_000);
 }
 
 // What Chrome and Edge, Firefox and Safari say when a response's stream breaks part way.
@@ -315,7 +326,9 @@ for (const said of [
     await cutOnceStarted(view);
 
     const stopped = await view.findByTestId("transcript-stopped");
-    expect(stopped.textContent).toBe(UNREACHABLE);
+    expect(stopped.textContent).toBe(PART_MISSING);
+    // The server has the request: its words stay out of the box, where Send would run it again.
+    expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe("");
     expect(view.container.textContent).not.toContain(said);
     // The start of the answer that did arrive stays on screen, under the request.
     expect(view.getByText(PART)).toBeTruthy();
@@ -329,13 +342,14 @@ for (const said of [
   });
 }
 
-test("offline, a stream cut part way says the person is offline", async () => {
+test("offline, a stream cut part way does not say whether the message arrived", async () => {
   plans = [{ kind: "cut", said: "Error in input stream", offline: true }];
   const view = open();
   await send(view, REQUEST);
   await cutOnceStarted(view);
-  const stopped = await view.findByTestId("transcript-stopped");
-  expect(stopped.textContent).toBe(OFFLINE);
+  await view.findByText(NOT_KNOWN_YET);
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  expect(view.getByRole("textbox", { name: "Message" }).textContent).toBe("");
 });
 
 test("in French, the sentence is in French", async () => {
@@ -346,8 +360,15 @@ test("in French, the sentence is in French", async () => {
   const box = await view.findByRole("textbox", { name: "Message" });
   await user.type(box, "Rédige la note");
   await user.click(view.getByRole("button", { name: "Envoyer le message" }));
-  const stopped = await view.findByTestId("transcript-stopped");
-  expect(stopped.textContent).toBe(
-    `${PRODUCT} n'a pas pu joindre son serveur : la réponse n'a pas pu arriver jusqu'ici. Vérifiez votre connexion, puis réessayez.`,
+  await view.findByText(
+    "La connexion a été coupée. Votre message est peut-être déjà arrivé : ne le renvoyez pas. La vérification se fera dès que le serveur répondra.",
   );
-});
+  const stopped = await view.findByTestId(
+    "transcript-stopped",
+    {},
+    ASKED_TWICE,
+  );
+  expect(stopped.textContent).toBe(
+    "Votre message n'est pas arrivé au serveur. S'il est revenu dans la zone de saisie, il est placé devant ce que vous avez écrit depuis : relisez avant d'envoyer.",
+  );
+}, 20_000);
