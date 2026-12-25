@@ -235,6 +235,7 @@ test("the welcome shows public-service work, typed whole before it is handed off
   );
   const francais = /WELCOME_REQUEST = t\(\s*"([^"]+)"/.exec(source)?.[1] ?? "";
   expect(francais).toContain("compte rendu de la réunion de service");
+  expect(source).toContain('t("Compte rendu prêt à relire"');
   for (const texte of [francais, WELCOME_REQUEST])
     expect(texte.length * CHARACTER_MS).toBeLessThan(DEMO_BEAT_MS);
 });

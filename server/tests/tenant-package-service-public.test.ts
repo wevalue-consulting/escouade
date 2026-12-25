@@ -357,24 +357,30 @@ const PROPOSITIONS: Record<string, string> = {
 };
 
 /** #2231 : la première tâche nomme les boutons de l'écran ; renommer l'un d'eux la rendrait fausse. */
-test("la tâche du compte rendu mène au fichier et au bouton de l'écran", async () => {
+test("la tâche du compte rendu mène une transcription au bouton, dans un nouveau sujet", async () => {
   const { agents } = await paquetAvecSesDistants();
   const message = agents
     .flatMap((agent) => agent.starterSuggestions ?? [])
     .find(
       ({ title }) => title === "Faire le compte rendu d'une réunion",
     )?.message;
-  const ecran = await Bun.file(
-    new URL(
-      "../../app/src/components/channels/composer/composer.tsx",
-      import.meta.url,
-    ),
-  ).text();
-  for (const bouton of ["Joindre un fichier", "Préparer le compte rendu"]) {
+  // Un nouveau sujet d'abord : `minutesAttachment` ne reconnaît la demande que si elle l'ouvre.
+  expect(message).toMatch(/Nouveau sujet.*Préparer le compte rendu/);
+  for (const [bouton, fichier] of [
+    ["Nouveau sujet", "subjects-menu.tsx"],
+    ["Préparer le compte rendu", "composer/composer.tsx"],
+  ]) {
     expect(message).toContain(`«\u00a0${bouton}\u00a0»`);
-    expect(ecran).toContain(`t("${bouton}"`);
+    expect(
+      await Bun.file(
+        new URL(
+          `../../app/src/components/channels/${fichier}`,
+          import.meta.url,
+        ),
+      ).text(),
+    ).toContain(`t("${bouton}"`);
   }
-  expect(message).toContain("coller le texte");
+  expect(message).toContain("je colle mes notes");
 });
 
 describe("ce que chaque collègue IA du paquet par défaut ne fait pas (#852)", () => {

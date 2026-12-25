@@ -74,14 +74,17 @@ agents:
       - cite-open-data
     load_skills: true
     # Trois propositions au plus, en lecture seule (#1347). Celle du compte rendu ne demande aucune
-    # application : une instance sans application la montre aussi.
+    # application : une instance sans application la montre aussi. Une transcription, elle, part d'un
+    # nouveau sujet (#2231) : le premier brouillon ne se fait sans outils, et le rappel de diffusion ne
+    # s'affiche, que si la demande du bouton ouvre le sujet (`first-minutes.ts`).
     starter_suggestions:
       - title: Faire le compte rendu d'une réunion
         message: >-
-          Je vais joindre la transcription ou les notes d'une réunion à mon prochain message, ou en
-          coller le texte. Pour une transcription, je choisirai « Joindre un fichier » (le +), puis
-          « Préparer le compte rendu ». Faites-en le compte rendu : décisions, actions avec leur
-          porteur et leur échéance, points à confirmer, en citant la source de chaque point.
+          Je veux le compte rendu d'une réunion. Si j'ai sa transcription en fichier, j'ouvre un
+          « Nouveau sujet », je la joins avec le + et je choisis « Préparer le compte rendu ».
+          Sinon, je joins ou je colle mes notes dans mon prochain message. Faites-en le compte rendu :
+          décisions, actions avec leur porteur et leur échéance, points à confirmer, en citant la
+          source de chaque point.
         tools: []
       - title: Trier mes courriels de la semaine
         message: >-
