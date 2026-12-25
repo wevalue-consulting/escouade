@@ -5,14 +5,18 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { DemoStage } from "../demo-stage";
 
-/** The request the composer types, a thing somebody would really hand off. */
+/**
+ * The request the composer types, a thing somebody would really hand off.
+ * Escouade (#2231) : un travail d'agent public, assez court pour être tapé en entier dans le premier
+ * temps de l'image (`DEMO_BEAT_MS`).
+ */
 export const WELCOME_REQUEST = t(
-  "Trouve un restaurant près du bureau pour un dîner d'équipe vendredi, pour huit personnes.",
-  "Find somewhere near the office for a team dinner on Friday, for eight.",
+  "Prépare le compte rendu de la réunion de service de ce matin.",
+  "Draft the minutes of this morning's department meeting.",
 );
 
 /** How long each character takes to land. Linear: a typewriter that eases reads as hesitating. */
-const CHARACTER_MS = 38;
+export const CHARACTER_MS = 38;
 
 /**
  * Types `text` in while `active`, one character at a time, starting again each time it turns on.
@@ -143,7 +147,7 @@ export function WelcomeScene({
           />
           <span className={beat === 2 ? "text-success" : "text-link"}>
             {beat === 2
-              ? t("Trois adresses trouvées", "Found three places")
+              ? t("Compte rendu prêt à relire", "Minutes ready to review")
               : t("En cours", "Working on it")}
           </span>
         </p>

@@ -1,12 +1,16 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { DEMO_BEAT_MS } from "@/components/onboarding/demo-stage";
 import { ComputerDemo } from "@/components/onboarding/demos/computer-demo";
 import { IntroReel } from "@/components/onboarding/demos/intro-reel";
 import { TeamDemo } from "@/components/onboarding/demos/team-demo";
 import {
+  CHARACTER_MS,
+  WELCOME_REQUEST,
   WelcomeDemo,
   WelcomeScene,
 } from "@/components/onboarding/demos/welcome-demo";
@@ -213,4 +217,25 @@ test("sans collègue partagé, l'équipe montre trois exemples, sans pastille du
   expect(faces(view)).toHaveLength(3);
   expectDecorativeFaces(view);
   expect(view.container.querySelector('[data-mark="team-lead"]')).toBeNull();
+});
+
+/** Escouade (#2231) : un travail d'agent public, et non un restaurant à trouver. */
+test("the welcome shows public-service work, typed whole before it is handed off", () => {
+  expect(WELCOME_REQUEST).toBe(
+    "Draft the minutes of this morning's department meeting.",
+  );
+  const view = render(<WelcomeScene beat={2} playing reduced={false} />);
+  expect(view.getByText("Minutes ready to review")).toBeTruthy();
+  const source = readFileSync(
+    new URL(
+      "../src/components/onboarding/demos/welcome-demo.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const francais = /WELCOME_REQUEST = t\(\s*"([^"]+)"/.exec(source)?.[1] ?? "";
+  expect(francais).toContain("compte rendu de la réunion de service");
+  expect(source).toContain('t("Compte rendu prêt à relire"');
+  for (const texte of [francais, WELCOME_REQUEST])
+    expect(texte.length * CHARACTER_MS).toBeLessThan(DEMO_BEAT_MS);
 });
