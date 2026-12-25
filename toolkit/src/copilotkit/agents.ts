@@ -433,6 +433,7 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
             messages: etapeRepriseEnDernier(
               checklist.toModel(attribute ? attribute(messages) : messages),
               answeredByResume,
+              input.forwardedProps,
             ),
           }),
           this.remise,

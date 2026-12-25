@@ -30,6 +30,31 @@ const placeDeLEtape = (
   );
 
 /**
+ * Le premier et le dernier message du pas qui contient cette place. Une phrase écrite entre deux
+ * actions coupe un même pas en plusieurs messages du collègue IA, qui se suivent : la réponse d'un
+ * outil ou une parole de la personne ferme le pas.
+ */
+function bornesDuPas(
+  messages: readonly Message[],
+  place: number,
+): [debut: number, fin: number] {
+  const duPas = (message: Message | undefined) => message?.role === "assistant";
+  let debut = place;
+  let fin = place;
+  while (duPas(messages[debut - 1])) debut -= 1;
+  while (duPas(messages[fin + 1])) fin += 1;
+  return [debut, fin];
+}
+
+/** Tous les appels du pas qui a fait celui-ci, dans leur ordre, d'un message à l'autre. */
+export function appelsDuPas(messages: readonly Message[], toolCallId: string) {
+  const place = placeDeLEtape(messages, new Set([toolCallId]));
+  if (place === -1) return [];
+  const [debut, fin] = bornesDuPas(messages, place);
+  return messages.slice(debut, fin + 1).flatMap(appelsDe);
+}
+
+/**
  * Ce que le fil contient depuis l'étape reprise, et que l'instantané n'a pas. Rien tant que personne
  * n'a parlé ni agi depuis : la reprise est alors celle d'avant. Rien non plus si le fil n'a plus
  * l'étape : rien ne dit ce qui la suit.
@@ -50,7 +75,9 @@ export function ecritDepuis(
   if (place === -1) return [];
   const connus = new Set([reprise.messageId, ...messages.map(({ id }) => id)]);
   const deLEtape = new Set(
-    [...appelsDe(etape), ...appelsDe(fil[place])].map(({ id }) => id),
+    [...appelsDuPas(messages, toolCallId), ...appelsDe(fil[place])].map(
+      ({ id }) => id,
+    ),
   );
   const suite = fil
     .slice(place + 1)
@@ -68,6 +95,34 @@ export function ecritDepuis(
  * suit le tour d'un pas à l'autre, et d'une carte à la suivante par l'instantané.
  */
 export const PASSAGE_PROP = "escouadePassage";
+
+/**
+ * Escouade (#2185) : la clé des `forwardedProps` où une reprise nomme les messages que ses essais ratés
+ * ont laissés dans le fil. Seul le serveur l'écrit, comme {@link PASSAGE_PROP}, et chaque reprise la
+ * refait : l'instantané d'une carte ouverte par une reprise garde celle de cette reprise-là.
+ */
+export const ESSAI_PROP = "escouadeEssai";
+
+/** Les `forwardedProps` d'une reprise, avec les messages de ses essais ratés, ou sans la clé. */
+export function avecLesEssais(
+  props: unknown,
+  essais: readonly string[],
+): unknown {
+  const connues =
+    props && typeof props === "object" ? (props as object) : undefined;
+  if (essais.length) return { ...connues, [ESSAI_PROP]: essais };
+  if (!connues || !(ESSAI_PROP in connues)) return props;
+  const { [ESSAI_PROP]: _essais, ...reste } = connues;
+  return reste;
+}
+
+function essaisDe(props: unknown): ReadonlySet<string> {
+  const essais =
+    props && typeof props === "object"
+      ? (props as Record<string, unknown>)[ESSAI_PROP]
+      : undefined;
+  return new Set(Array.isArray(essais) ? essais : []);
+}
 
 const dernierDeLaPersonne = (messages: readonly Message[]) =>
   messages.findLast(({ role }) => role === "user")?.id;
@@ -105,29 +160,112 @@ export function jusquAuPassage(messages: Message[], props: unknown): Message[] {
 }
 
 /**
+ * Chaque réponse d'outil juste derrière le message qui a fait l'appel, dans son ordre. Un pas coupé par
+ * une phrase se garde « message, message, réponses » ; l'API Chat Completions refuse qu'un autre message
+ * vienne entre un appel et ses réponses. La même liste quand rien n'est à déplacer.
+ *
+ * Une phrase écrite après la dernière action passe avant elle, si la liste finissait sur une réponse, ou
+ * sur un essai raté : elle finirait sinon sur une parole du collègue IA, que des fournisseurs refusent.
+ */
+function reponsesRapprochees(
+  messages: Message[],
+  finitSurUneReponse: boolean,
+): Message[] {
+  // Le dernier message qui a fait l'appel : un fournisseur peut réemployer un identifiant.
+  const auteur = new Map<string, number>();
+  const derriere = new Map<number, Message[]>();
+  const libres: [message: Message, index: number][] = [];
+  for (const [index, message] of messages.entries()) {
+    for (const { id } of appelsDe(message)) auteur.set(id, index);
+    const place =
+      message.role === "tool" ? auteur.get(message.toolCallId) : undefined;
+    if (place === undefined) libres.push([message, index]);
+    else derriere.set(place, [...(derriere.get(place) ?? []), message]);
+  }
+  const rangees = libres.flatMap(([message, index]) => [
+    message,
+    ...(derriere.get(index) ?? []),
+  ]);
+  if (finitSurUneReponse) {
+    const fin = rangees.findLastIndex(
+      (message) => message.role !== "assistant" || appelsDe(message).length > 0,
+    );
+    const phrases = rangees.splice(fin + 1);
+    const dernierAppel = rangees.findLastIndex(
+      (message) => appelsDe(message).length > 0,
+    );
+    rangees.splice(Math.max(dernierAppel, 0), 0, ...phrases);
+  }
+  return rangees.every((message, index) => message === messages[index])
+    ? messages
+    : rangees;
+}
+
+/**
  * Pour le modèle seulement : l'étape reprise et ses réponses en dernier, si la conversation a continué
  * depuis. Elle finirait sinon sur une réponse du collègue IA, que des fournisseurs refusent, et rien ne
- * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, rien ne bouge : l'agent
- * l'ajoutera lui-même (`input.resume`).
+ * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, l'étape ne bouge pas :
+ * l'agent l'ajoutera lui-même (`input.resume`).
+ *
+ * Ce que ses essais ratés ont fait vient encore après ({@link ESSAI_PROP}, #2185) : relu avant l'étape
+ * de la carte, ce travail semblait venir d'avant elle, et le modèle le refaisait.
+ *
+ * Chaque réponse déjà dans la liste suit son message ({@link reponsesRapprochees}).
  */
 export function etapeRepriseEnDernier(
   messages: Message[],
   appels: ReadonlySet<string>,
+  props?: unknown,
+): Message[] {
+  const essais = essaisDe(props);
+  const rangees = etapeALaFin(messages, appels, essais);
+  const dernier = rangees.at(-1);
+  return reponsesRapprochees(
+    rangees,
+    dernier?.role === "tool" ||
+      (dernier !== undefined && essais.has(dernier.id)),
+  );
+}
+
+function etapeALaFin(
+  messages: Message[],
+  appels: ReadonlySet<string>,
+  essais: ReadonlySet<string>,
 ): Message[] {
   const place = placeDeLEtape(messages, appels);
-  const suite = messages.slice(place + 1);
+  const [debut, fin] = bornesDuPas(messages, place);
+  const suite = messages.slice(fin + 1);
   if (
     place === -1 ||
-    !suite.some(avance) ||
+    !suite.some((message) => avance(message) && !essais.has(message.id)) ||
     !suite.some((m) => m.role === "tool" && appels.has(m.toolCallId))
   )
     return messages;
-  const siens = new Set(appelsDe(messages[place]).map(({ id }) => id));
-  const deLEtape = (message: Message, index: number) =>
-    index === place ||
-    (index > place && message.role === "tool" && siens.has(message.toolCallId));
-  return [
-    ...messages.filter((message, index) => !deLEtape(message, index)),
-    ...messages.filter(deLEtape),
-  ];
+  const siens = new Set(
+    messages
+      .slice(debut, fin + 1)
+      .flatMap(appelsDe)
+      .map(({ id }) => id),
+  );
+  const desEssais = new Set(
+    messages
+      .filter(({ id }) => essais.has(id))
+      .flatMap(appelsDe)
+      .map(({ id }) => id),
+  );
+  /*
+   * Une réponse suit son appel, même si aucun essai ne l'a écrite : « Maybe run », que la relecture
+   * ajoute à une action coupée en route, a son propre identifiant. Celle d'un appel plus ancien au même
+   * identifiant retrouve ensuite le sien ({@link reponsesRapprochees}).
+   */
+  const rang = (message: Message, index: number) => {
+    if (essais.has(message.id)) return 2;
+    if (index >= debut && index <= fin) return 1;
+    if (message.role !== "tool") return 0;
+    if (index > fin && siens.has(message.toolCallId)) return 1;
+    return desEssais.has(message.toolCallId) ? 2 : 0;
+  };
+  return [0, 1, 2].flatMap((voulu) =>
+    messages.filter((message, index) => rang(message, index) === voulu),
+  );
 }

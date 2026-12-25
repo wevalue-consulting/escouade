@@ -178,6 +178,15 @@ const resolver = createActorAgentResolver({
   loadAgents: async () => [...roster.values()],
   model: { provider: "openai", defaultModel: "gpt-5.5" },
   resolveModelApiKey: async () => "test-key",
+  remiseForActor: () => ({
+    aRemettre: async () => [...aRemettre],
+    prendre: async (_fil, ids) => {
+      aRemettre.length = 0;
+      return ids;
+    },
+    remis: async () => {},
+    rendre: async () => {},
+  }),
   // Deux compétences que la personne choisit avec `/`. Aucune ne déclare d'outil.
   selectionForActor: () => ({
     loadSkills: async () =>
@@ -198,6 +207,8 @@ const resolver = createActorAgentResolver({
       ...(initiator ? { initiator } : {}),
     }),
 });
+/** Ce que la personne écrit pendant un tour, remis entre deux pas (#428). */
+const aRemettre: { id: string; text: string }[] = [];
 const runner = await PostgresAgentRunner.create({ database });
 const etat = createEtatDesAppels(database);
 const enregistres = createLocalThreadPlatform(runner);
@@ -267,7 +278,22 @@ const objectifsLances: string[] = [];
 const bots: string[] = [];
 const avant: Record<string, string | undefined> = {};
 
+/** Le flux du modèle qui se coupe juste après un appel, quand cette fonction le dit. */
+let couper: (request: ChatCompletionRequest) => boolean = () => false;
+
 beforeAll(async () => {
+  llm.addFixture({
+    match: { predicate: (request) => couper(request) },
+    response: async (request) => {
+      requetes.push(request);
+      return script(request);
+    },
+    chunkSize: 100_000,
+    // La coupure arrive ainsi pendant que l'action tourne.
+    latency: 60,
+    // Après l'appel complet, avant la fin de la réponse.
+    truncateAfterChunks: 7,
+  });
   llm.on({ predicate: () => true }, async (request) => {
     requetes.push(request);
     return script(request);
@@ -291,6 +317,7 @@ beforeEach(() => {
   reponses.length = 0;
   messagerie.recus.length = 0;
   avantLaPorte = undefined;
+  couper = () => false;
 });
 afterAll(async () => {
   await llm.stop();
@@ -1642,6 +1669,164 @@ describe("une carte répondue après un autre message", () => {
       (await ordreDuFil(s)).filter((ligne) => ligne === "résultat"),
     ).toHaveLength(2);
   }, 30_000);
+});
+
+/*
+ * Escouade (#2185) : LE MODÈLE ÉCHOUE APRÈS QUE LA REPRISE A AGI. Le serveur réessaie. Le fil garde ce que
+ * l'essai raté a fait, mais l'étape de la carte était relue après : le modèle le refaisait.
+ */
+describe("l'essai suivant d'une reprise", () => {
+  /** L'essai suivant est dû tout de suite, sans le délai qui suit un échec. */
+  const sansAttendre = (ownerUserId: string) =>
+    database
+      .update(workItems)
+      .set({ runAt: new Date(0) })
+      .where(
+        sql`${workItems.payload}->>'ownerUserId' = ${ownerUserId} and ${workItems.finishedAt} is null`,
+      );
+
+  test.each([
+    { cas: "une panne après la première action", pannesApres: [1] },
+    { cas: "avec une phrase", pannesApres: [1], phrase: true },
+    { cas: "la personne avait écrit avant", pannesApres: [1], avant: true },
+    { cas: "une panne après chaque action", pannesApres: [1, 2], phrase: true },
+    {
+      cas: "la personne écrit entre deux essais",
+      pannesApres: [1, 2],
+      entre: true,
+    },
+    {
+      cas: "la personne écrit entre deux essais, avec des phrases",
+      pannesApres: [1, 2],
+      entre: true,
+      phrase: true,
+    },
+    {
+      cas: "la personne écrit pendant l'essai",
+      pannesApres: [2],
+      pendant: true,
+    },
+  ])(
+    "$cas : chaque brouillon n'est rangé qu'une fois",
+    async ({ pannesApres, phrase, avant, entre, pendant }) => {
+      const s = await seed();
+      const debut = await brouillons();
+      const aFaire = ["carole", "dora"];
+      // Le client du modèle réessaie deux fois de lui-même : à la troisième panne, l'essai échoue.
+      const pannes = new Map<number, number>(
+        pannesApres.map((faits) => [faits, 3]),
+      );
+      /*
+       * Le modèle continue de là où il lit : après la carte de Bob, il range les brouillons qu'il ne voit
+       * pas rangés plus loin. Un travail relu avant la carte serait refait.
+       */
+      script = (request) => {
+        const { messages } = request;
+        expect(messages.at(-1)?.role).not.toBe("assistant");
+        const carte = messages.findIndex(
+          ({ role, content }) =>
+            role === "tool" && String(content).includes("accepted 1 address"),
+        );
+        const derniere = messages.at(-1);
+        if (
+          derniere?.role === "user" &&
+          String(derniere.content).includes("Merci")
+        )
+          return { content: "Je vous en prie." };
+        if (carte === -1) return { toolCalls: [courriel("bob")] };
+        const suite = JSON.stringify(messages.slice(carte + 1));
+        const faits = aFaire.filter((nom) =>
+          suite.includes(`${nom}@${DOMAINE}`),
+        );
+        const reste = pannes.get(faits.length) ?? 0;
+        if (reste > 0) {
+          pannes.set(faits.length, reste - 1);
+          throw new Error("le modèle ne répond plus");
+        }
+        const nom = aFaire[faits.length];
+        return nom
+          ? {
+              ...(phrase ? { content: `Je range celui de ${nom}.` } : {}),
+              toolCalls: [{ ...courriel(nom), name: BROUILLON }],
+            }
+          : { content: "Tout est fait." };
+      };
+      await demander(s, "Écris à Bob, puis range deux brouillons.");
+      if (avant) await ecrire(s, "Merci d'avance.");
+      if (pendant)
+        aRemettre.push({ id: randomUUID(), text: "Au passage, bonjour." });
+      await repondre(s.owner.id, "bob", "allow_once");
+      for (let essai = 0; essai < 4; essai += 1) {
+        await sansAttendre(s.owner.id);
+        await reprendre();
+        if (entre && essai === 0) await ecrire(s, "Merci.");
+      }
+      expect([...pannes.values()]).toEqual(pannesApres.map(() => 0));
+      expect(aRemettre).toEqual([]);
+      expect(reponses.at(-1)).toEndWith("Tout est fait.");
+      expect(envoyes()).toEqual(a("bob"));
+      expect(await brouillons()).toBe(debut + 2);
+    },
+    60_000,
+  );
+
+  /*
+   * Le flux se coupe pendant qu'une écriture tourne : l'appel reste sans réponse dans le fil, et la
+   * relecture lui en ajoute une. Laissée avant l'étape de la carte, elle venait avant son appel : tous
+   * les essais suivants échouaient sans que le modèle soit même appelé. L'API Responses seule laisse cet
+   * appel dans le fil.
+   */
+  test("une action coupée en route, la personne ayant écrit avant : l'essai suivant aboutit", async () => {
+    const api = process.env.COPILOTKIT_OPENAI_API;
+    process.env.COPILOTKIT_OPENAI_API = "responses";
+    try {
+      const s = await seed();
+      let coupes = 0;
+      const carteFaite = ({ messages }: ChatCompletionRequest) =>
+        messages.some(
+          ({ role, content }) =>
+            role === "tool" && String(content).includes("accepted 1 address"),
+        );
+      const rangee = ({ messages }: ChatCompletionRequest) =>
+        JSON.stringify(messages).includes(`carole@${DOMAINE}`);
+      couper = (request) => carteFaite(request) && coupes++ === 0;
+      avantLaPorte = async (args) => {
+        if (JSON.stringify(args).includes("carole")) await Bun.sleep(800);
+      };
+      script = (request) => {
+        const derniere = request.messages.at(-1);
+        if (
+          derniere?.role === "user" &&
+          String(derniere.content).includes("Merci")
+        )
+          return { content: "Je vous en prie." };
+        if (!carteFaite(request)) return { toolCalls: [courriel("bob")] };
+        return rangee(request)
+          ? { content: "Tout est fait." }
+          : { toolCalls: [{ ...courriel("carole"), name: BROUILLON }] };
+      };
+      await demander(s, "Écris à Bob, puis range un brouillon.");
+      await ecrire(s, "Merci d'avance.");
+      await repondre(s.owner.id, "bob", "allow_once");
+      for (let essai = 0; essai < 3; essai += 1) {
+        await sansAttendre(s.owner.id);
+        await reprendre();
+      }
+      const lus = requetes.at(-1)?.messages ?? [];
+      expect(coupes).toBeGreaterThan(0);
+      expect(reponses.at(-1)).toEndWith("Tout est fait.");
+      // La carte, l'action coupée, puis « peut-être faite » : rien d'autre ne vient après.
+      expect(lus.slice(-2).map(({ role }) => role)).toEqual([
+        "assistant",
+        "tool",
+      ]);
+      expect(String(lus.at(-1)?.content)).toStartWith("Maybe run");
+      expect(envoyes()).toEqual(a("bob"));
+    } finally {
+      if (api === undefined) delete process.env.COPILOTKIT_OPENAI_API;
+      else process.env.COPILOTKIT_OPENAI_API = api;
+    }
+  }, 60_000);
 });
 
 describe("un tour qui repart d'un instantané", () => {

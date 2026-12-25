@@ -253,6 +253,17 @@ const resumePayloadSchema = z.object({
 const RUN_D_OBJECTIF = "objectifRunId";
 
 /**
+ * Escouade (#2185) : les messages que les essais ratés d'une reprise ont écrits dans le fil, gardés dans sa
+ * ligne de file par l'écriture même qui la rend. L'essai suivant les lit après l'étape de la carte, et ne
+ * refait pas ce qu'ils ont fait.
+ */
+const FAITS_PAR_LES_ESSAIS = "faitsParLesEssais";
+const faitsParLesEssais = (item: WorkItem): string[] => {
+  const faits = item.payload[FAITS_PAR_LES_ESSAIS];
+  return Array.isArray(faits) ? faits.map(String) : [];
+};
+
+/**
  * Escouade (#603) : combien de fois la reprise a déjà attendu une conversation occupée, écrit dans sa
  * ligne de file à chaque attente (`release` ajoute ses champs à ceux de la ligne).
  */
@@ -1192,7 +1203,21 @@ export function createApprovalResumeTick(deps: {
                     threadId: snapshot.threadId,
                     instruction: "",
                     initiator: snapshot.initiator ?? PERSON_INITIATOR,
-                    continuation: { snapshot, result, messageId },
+                    continuation: {
+                      snapshot,
+                      result,
+                      messageId,
+                      essais: {
+                        faits: faitsParLesEssais(item),
+                        // `item` : l'abandon reprend le tour dans le même passage, et `release` les garde.
+                        noter: (ids) => {
+                          item.payload[FAITS_PAR_LES_ESSAIS] = [
+                            ...faitsParLesEssais(item),
+                            ...ids,
+                          ];
+                        },
+                      },
+                    },
                     // Escouade (#83) : la reprise reprend la chaîne gardée avec la demande.
                     ...(request.action.chaine
                       ? { chain: request.action.chaine }
@@ -1425,7 +1450,10 @@ export function createApprovalResumeTick(deps: {
                 ),
                 reason,
                 uncounted: true,
-                payload: { [BUSY_RETRIES]: tries + 1 },
+                payload: {
+                  [BUSY_RETRIES]: tries + 1,
+                  [FAITS_PAR_LES_ESSAIS]: faitsParLesEssais(item),
+                },
               }))
             )
               throw new Error(
@@ -1468,6 +1496,7 @@ export function createApprovalResumeTick(deps: {
           owner: approvalOwner,
           delayMs: 10_000,
           reason,
+          payload: { [FAITS_PAR_LES_ESSAIS]: faitsParLesEssais(item) },
         });
         throw error;
       }
