@@ -197,7 +197,6 @@ import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
-import { AccesAbsents } from "./acces-absent";
 import {
   type PieceAComparer,
   RelireTranscription,
@@ -223,6 +222,7 @@ import {
   type SujetsPrecedents,
 } from "./sujet-separation";
 import { TeamBotConsentCard } from "./team-bot-consent";
+import { AccesAbsents } from "./acces-absent";
 import {
   dropRepeatedAppCards,
   groupToolSteps,
