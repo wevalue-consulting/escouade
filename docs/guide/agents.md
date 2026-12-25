@@ -2316,7 +2316,7 @@ reprend.
 **Si le modèle ne répond plus après votre décision** (fournisseur en panne, limite de débit), Escouade
 réessaie seul pendant une à deux minutes. S'il n'y arrive pas, le collègue IA vous le dit dans la
 conversation : la cause, combien des actions que vous avez autorisées pour cette demande sont faites, et
-celles à vérifier. Choisissez **Continuer** quand le modèle répond de nouveau : il reprend sa liste. Une
+celles à vérifier ou qui n'ont pas été faites. Choisissez **Continuer** quand le modèle répond de nouveau : il reprend sa liste. Une
 tâche programmée finit alors en échec, avec la cause dans son historique (#2181). Il n'y a pas de bouton
 quand le modèle refuserait encore cette conversation, trop longue ou trop volumineuse par exemple :
 ouvrez-en une autre et dites-y ce qui reste à faire.

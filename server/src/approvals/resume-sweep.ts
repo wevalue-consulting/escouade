@@ -180,20 +180,27 @@ const NOMMEES_AU_PLUS = 3;
  * Escouade (#2181) : ce que le collègue IA dit quand tous les essais d'une reprise ont échoué, le modèle
  * en panne le plus souvent. Rien n'a été coupé : la phrase dit la cause, ce qui est fait et le geste qui
  * reprend. `faites` : les actions autorisées pour cette demande, faites à coup sûr (`actionFaite`).
- * `aVerifier` : le nom de celles qui ont pu partir sans que rien ne le dise. Le tour repris, lui, a pu agir
- * avant la panne, même après un refus : la phrase le dit toujours.
+ * `aVerifier` : le nom de celles qui ont pu partir sans que rien ne le dise. `nonFaites` : celles qui ne
+ * sont pas parties, un accès retiré entre-temps par exemple. Le tour repris, lui, a pu agir avant la
+ * panne, même après un refus : la phrase le dit toujours.
  */
 export function phraseDePanne({
   panne,
   faites,
   aVerifier,
+  nonFaites,
 }: {
   panne: string;
   faites: number;
   aVerifier: readonly string[];
+  nonFaites: readonly string[];
 }): string {
-  const nommees = aVerifier.slice(0, NOMMEES_AU_PLUS).join(" ; ");
-  const autres = aVerifier.length - NOMMEES_AU_PLUS;
+  const liste = (debut: string, noms: readonly string[]) => {
+    const autres = noms.length - NOMMEES_AU_PLUS;
+    return noms.length
+      ? `${debut} : ${noms.slice(0, NOMMEES_AU_PLUS).join(" ; ")}${autres > 0 ? ` ; et ${autres} de plus` : ""}.`
+      : "";
+  };
   return [
     "Je n'ai pas pu continuer après votre décision.",
     providerRefusalForPerson(panne, "fr") ??
@@ -203,9 +210,8 @@ export function phraseDePanne({
       : faites === 1
         ? "L'action que vous avez autorisée est faite : ne la redemandez pas."
         : "",
-    nommees
-      ? `Peut-être faite, à vérifier avant de la redemander : ${nommees}${autres > 0 ? ` ; et ${autres} de plus` : ""}.`
-      : "",
+    liste("Peut-être faite, à vérifier avant de la redemander", aVerifier),
+    liste("Pas faite, malgré votre accord", nonFaites),
     "La suite a pu être faite en partie.",
     peutReprendre(panne) ? "Pour que je reprenne, écrivez « Continuez. »" : "",
   ]
@@ -674,10 +680,20 @@ export function createApprovalResumeTick(deps: {
         ),
       )
       .orderBy(approvalRequests.createdAt);
+    // L'accord de partager une réponse n'est pas une action.
+    const enSuspens = demandes.filter(
+      (demande) =>
+        demande.action.effect !== PRIVATE_SHARE_EFFECT &&
+        aPuAgir(demande) &&
+        !actionFaite(demande),
+    );
+    const partie = (demande: ApprovalRecord) =>
+      etatDeLAction(demande) !== "pas-faite";
     return {
       faites: demandes.filter(actionFaite).length,
-      aVerifier: demandes
-        .filter((demande) => aPuAgir(demande) && !actionFaite(demande))
+      aVerifier: enSuspens.filter(partie).map(actionNommee),
+      nonFaites: enSuspens
+        .filter((demande) => !partie(demande))
         .map(actionNommee),
     };
   };

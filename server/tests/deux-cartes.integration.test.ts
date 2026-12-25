@@ -1919,7 +1919,12 @@ describe("ce qui attendait la carte répondue en premier", () => {
 
   test("la phrase d'une panne : ce qui est fait, ce qui est à vérifier, et toujours ce que la suite a pu faire", () => {
     const phrase = (faites: number, ...aVerifier: string[]) =>
-      phraseDePanne({ panne: "boom: select 1", faites, aVerifier })
+      phraseDePanne({
+        panne: "boom: select 1",
+        faites,
+        aVerifier,
+        nonFaites: [],
+      })
         .replace(
           "Je n'ai pas pu continuer après votre décision. Une erreur m'a arrêté à chaque essai. ",
           "",
@@ -1938,7 +1943,14 @@ describe("ce qui attendait la carte répondue en premier", () => {
       "Peut-être faite, à vérifier avant de la redemander : a ; b ; c ; et 2 de plus.",
     );
     // Tout refusé : le tour repris a pu agir quand même.
-    expect(phraseDePanne({ panne: "boom", faites: 0, aVerifier: [] })).toBe(
+    expect(
+      phraseDePanne({
+        panne: "boom",
+        faites: 0,
+        aVerifier: [],
+        nonFaites: [],
+      }),
+    ).toBe(
       "Je n'ai pas pu continuer après votre décision. Une erreur m'a arrêté à chaque essai. La suite a pu être faite en partie. Pour que je reprenne, écrivez « Continuez. »",
     );
   });
@@ -1978,6 +1990,36 @@ describe("ce qui attendait la carte répondue en premier", () => {
     expect(reponses[0]).toContain(
       "L'action que vous avez autorisée est faite : ne la redemandez pas. Peut-être faite, à vérifier avant de la redemander : déposer un fichier dans Fichiers, « copie-3.md ». La suite",
     );
+  }, 30_000);
+
+  test("le modèle en panne : une action que le serveur a refusé de faire est dite « pas faite », pas à vérifier", async () => {
+    const s = await deuxCartes();
+    const tick = serveur("panne-pas-faite", {
+      approvalContinuationRunner: async () => {
+        throw new Error(DIFFICULTES);
+      },
+      sourceForCoordinationRun: async () => ({ channelId: s.own.id }) as never,
+    });
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await toutReprendre(tick);
+    // L'accès du collègue IA est retiré avant la seconde réponse.
+    await database
+      .delete(pluginGrants)
+      .where(eq(pluginGrants.agentId, s.botId));
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    for (let essai = 0; essai < DEFAULT_MAX_ATTEMPTS; essai += 1) {
+      await database
+        .update(workItems)
+        .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+        .where(eq(workItems.key, s.carole.id));
+      await tick();
+    }
+    expect(envoyes()).toEqual(a("bob"));
+    expect(reponses).toHaveLength(1);
+    expect(reponses[0]).toContain(
+      "est faite : ne la redemandez pas. Pas faite, malgré votre accord : ",
+    );
+    expect(reponses[0]).not.toContain("à vérifier");
   }, 30_000);
 
   const conversationsDeGroupe = (
