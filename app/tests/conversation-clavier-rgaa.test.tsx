@@ -69,7 +69,7 @@ const REPONSES = [
 ];
 
 /** `cartes` à zéro : la bulle d'aide seule. */
-function dessiner(choix?: "on" | "off", cartes = 1) {
+function dessiner(choix?: "on" | "off", cartes = 1, dansUnFil = false) {
   const client = new QueryClient();
   client.setQueryData(authKeys.currentUser(), {
     id: "maya",
@@ -89,29 +89,39 @@ function dessiner(choix?: "on" | "off", cartes = 1) {
   });
   client.setQueryData(cle, preferences(choix));
   const envois: string[] = [];
-  const vue = render(
-    <QueryClientProvider client={client}>
-      {Array.from({ length: cartes }, (_, rang) => (
-        <DecisionCard
-          createdAt={new Date(Date.UTC(2026, 11, 1, rang)).toISOString()}
-          // biome-ignore lint/suspicious/noArrayIndexKey: des cartes fixes, sans autre identité.
-          key={rang}
-          onSubmit={(valeur) => envois.push(valeur)}
-          options={REPONSES}
-          pickFirst={false}
-          title={`Créer une tâche programmée ${rang + 1}`}
-        />
-      ))}
-      {cartes === 0 ? (
-        <ApprovalBubble
-          denyLabel="Refuser"
-          id="aide"
-          onClose={() => {}}
-          options={[]}
-        />
-      ) : null}
-    </QueryClientProvider>,
-  );
+  const arbre = (nombre: number) => {
+    const contenu = Array.from({ length: nombre }, (_, rang) => (
+      <DecisionCard
+        createdAt={new Date(Date.UTC(2026, 11, 1, rang)).toISOString()}
+        // biome-ignore lint/suspicious/noArrayIndexKey: des cartes fixes, sans autre identité.
+        key={rang}
+        onSubmit={(valeur) => envois.push(valeur)}
+        options={REPONSES}
+        pickFirst={false}
+        title={`Créer une tâche programmée ${rang + 1}`}
+      />
+    ));
+    return (
+      <QueryClientProvider client={client}>
+        {dansUnFil ? (
+          <div data-slot="message-scroller-viewport" tabIndex={-1}>
+            {contenu}
+          </div>
+        ) : (
+          contenu
+        )}
+        {nombre === 0 ? (
+          <ApprovalBubble
+            denyLabel="Refuser"
+            id="aide"
+            onClose={() => {}}
+            options={[]}
+          />
+        ) : null}
+      </QueryClientProvider>
+    );
+  };
+  const vue = render(arbre(cartes));
   const radio = (name: string) =>
     vue.getByRole("radio", { name }) as HTMLInputElement;
   return {
@@ -120,6 +130,8 @@ function dessiner(choix?: "on" | "off", cartes = 1) {
     radio,
     regler: (valeur: "on" | "off") =>
       act(() => client.setQueryData(cle, preferences(valeur))),
+    /** Une carte plus récente arrive. */
+    ajouter: () => vue.rerender(arbre(cartes + 1)),
   };
 }
 
@@ -184,28 +196,108 @@ test("une demande qui arrive pendant une frappe ne la prend pas pour une répons
   expect(envois).toEqual(["deny"]);
 });
 
-test("une rafale commencée après une pause n'est pas une réponse", async () => {
-  for (const rafale of [
-    "m1{Enter}",
-    "merci 1{Enter}",
-    "1a{Enter}",
-    "1a1{Enter}",
-  ]) {
-    const { envois } = dessiner();
-    const clavier = userEvent.setup({ document });
+/** Où est le focus quand la personne tape : nulle part, ou sur le fil, après un clic dans la page. */
+const ENDROITS = ["page", "fil"] as const;
+
+for (const endroit of ENDROITS) {
+  const depuis = (cartes = 1) => {
+    const vue = dessiner(undefined, cartes, endroit === "fil");
+    if (endroit === "fil")
+      act(() =>
+        vue.vue.container
+          .querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')
+          ?.focus(),
+      );
     attendre(CALME_AVANT_TOUCHES_MS);
-    await clavier.keyboard(rafale);
-    expect([rafale, envois]).toEqual([rafale, []]);
+    return vue;
+  };
+
+  test(`${endroit} : ce qui est tapé pour autre chose n'est pas une réponse`, async () => {
+    for (const frappe of [
+      "m1{Enter}",
+      "merci 1{Enter}",
+      "1a{Enter}",
+      "1a1{Enter}",
+      "11{Enter}",
+      "21{Enter}",
+      "01{Enter}",
+      "2021{Enter}",
+      "75001{Enter}",
+      "10 euros{Enter}",
+    ]) {
+      const { envois } = depuis();
+      await userEvent.setup({ document }).keyboard(frappe);
+      expect([frappe, envois]).toEqual([frappe, []]);
+      cleanup();
+    }
+  });
+
+  test(`${endroit} : une pause avant Entrée ne rattrape pas une phrase`, async () => {
+    const { envois } = depuis();
+    const clavier = userEvent.setup({ document });
+    await clavier.keyboard("10 euros");
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await clavier.keyboard("{Enter}");
+    expect(envois).toEqual([]);
+  });
+
+  test(`${endroit} : après une frappe annulée et une pause, le numéro puis Entrée répondent`, async () => {
+    const { envois, radio } = depuis();
+    const clavier = userEvent.setup({ document });
+    await clavier.keyboard("1");
+    expect(radio("Autoriser une fois").checked).toBe(true);
+    await clavier.keyboard("a");
+    // Décochée : la personne le voit.
+    expect(radio("Autoriser une fois").checked).toBe(false);
+    attendre(CALME_AVANT_TOUCHES_MS);
+    // Maj, en AZERTY, et Verr. num. ne comptent pas pour des frappes.
+    await clavier.keyboard("{NumLock}{Shift>}2{/Shift}{Enter}");
+    expect(envois).toEqual(["deny"]);
+  });
+
+  test(`${endroit} : un numéro se corrige après une pause`, async () => {
+    const { envois } = depuis();
+    const clavier = userEvent.setup({ document });
+    await clavier.keyboard("1");
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await clavier.keyboard("2{Enter}");
+    expect(envois).toEqual(["deny"]);
+  });
+
+  test(`${endroit} : une carte qui arrive après le numéro annule la réponse à la précédente`, async () => {
+    for (const suite of ["{Enter}", "a{Enter}", "1{Enter}"]) {
+      const { envois, ajouter } = depuis();
+      const clavier = userEvent.setup({ document });
+      await clavier.keyboard("1");
+      ajouter();
+      await clavier.keyboard(suite);
+      expect([suite, envois]).toEqual([suite, []]);
+      cleanup();
+    }
+  });
+}
+
+test("fil : après le numéro, Tab ou un clic rendent la carte à la personne, sans attente", async () => {
+  for (const geste of ["{Tab}", "clic"] as const) {
+    const { envois, vue, radio } = dessiner(undefined, 1, true);
+    act(() =>
+      vue.container
+        .querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')
+        ?.focus(),
+    );
+    attendre(CALME_AVANT_TOUCHES_MS);
+    const clavier = userEvent.setup({ document });
+    await clavier.keyboard("1");
+    expect(document.activeElement).toBe(radio("Autoriser une fois"));
+    if (geste === "clic") await clavier.click(radio("Autoriser une fois"));
+    else {
+      await clavier.keyboard("{Tab}");
+      act(() => radio("Autoriser une fois").focus());
+    }
+    await clavier.keyboard("2{Enter}");
+    expect([geste, envois]).toEqual([geste, ["deny"]]);
     cleanup();
   }
-});
-
-test("un chiffre pris se corrige aussitôt, et Maj ne compte pas pour une frappe (AZERTY)", async () => {
-  const { envois } = dessiner();
-  const clavier = userEvent.setup({ document });
-  attendre(CALME_AVANT_TOUCHES_MS);
-  await clavier.keyboard("{Shift>}1{/Shift}{Shift>}2{/Shift}{Enter}");
-  expect(envois).toEqual(["deny"]);
 });
 
 test("une carte reprend l'attente quand elle reprend les touches", async () => {

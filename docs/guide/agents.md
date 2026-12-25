@@ -2282,9 +2282,11 @@ Sur une carte, un numéro absent ou ambigu décoche la réponse. Le bouton
 affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez à nouveau
 votre réponse sur la carte suivante.
 
-Une carte peut arriver pendant que vous tapez autre chose. Hors de la carte, un numéro ne compte donc
-qu'après une seconde sans frappe, et toute autre touche tapée avant **Entrée** annule ce choix. Sur la
-carte, atteinte avec **Tab**, votre réponse compte aussitôt. Pour ne jamais répondre depuis la page,
+Une carte peut arriver pendant que vous tapez autre chose. Hors de la carte, une seule suite répond
+donc : une seconde sans frappe, le numéro, puis **Entrée**. Toute autre touche décoche la réponse, un
+second chiffre compris : pour corriger, attendez une seconde et retapez un numéro. Le numéro du champ
+libre d'une question y place le curseur, et ce que vous tapez ensuite est votre réponse. Sur la carte,
+atteinte avec **Tab**, une flèche ou la souris, rien n'attend. Pour ne jamais répondre depuis la page,
 coupez **Raccourcis d'une seule touche** dans **Paramètres → Raccourcis clavier** (#2191).
 
 Une carte en attente vous attend sans limite de temps. Vous pouvez quitter la conversation,

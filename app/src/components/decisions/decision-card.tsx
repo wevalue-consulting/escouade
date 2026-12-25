@@ -39,13 +39,14 @@ export type DecisionAnswer = {
   tone: Tone;
 };
 
-const TOUCHES_DE_COMBINAISON = new Set([
+const TOUCHES_SANS_EFFET = new Set([
   "Shift",
   "Control",
   "Alt",
   "AltGraph",
   "Meta",
   "CapsLock",
+  "NumLock",
 ]);
 
 /** The value the "something else" row submits. */
@@ -169,55 +170,72 @@ export function DecisionCard({
   }, [covered]);
   const shortcutChoice = useRef<string | undefined>(undefined);
   /*
-   * Escouade (#2191) : une carte arrive pendant que la personne tape pour autre chose. Un chiffre
-   * tapé hors d'elle ne la concerne qu'après une seconde sans frappe, comptée depuis la dernière
-   * frappe, ou depuis que la carte prend les touches. Une fois ce chiffre pris, la suite est à elle :
-   * un autre chiffre le corrige, Entrée l'envoie. Toute autre touche annule cette suite, et il faut
-   * de nouveau une seconde de calme. Quand la personne est allée d'elle-même sur la carte, rien
-   * n'attend.
+   * Escouade (#2191) : une carte arrive pendant que la personne tape pour autre chose. Hors d'elle,
+   * une seule suite répond : une seconde sans frappe, un numéro, puis Entrée. Toute autre touche après
+   * le numéro le décoche, un second chiffre compris (« 11 », une année). Quand la personne est allée
+   * d'elle-même sur la carte, rien n'attend.
    */
   const calme = useRef(false);
-  const suite = useRef(false);
-  // Le focus est sur la carte parce qu'un chiffre de la page l'y a mis, pas la personne.
+  const derniereFrappe = useRef(0);
+  // Un numéro pris dans la page attend Entrée.
+  const enAttente = useRef(false);
+  // Le focus est sur la carte parce qu'un numéro tapé dans la page l'y a mis, pas la personne. Ses
+  // touches restent alors celles de la page, même si une carte plus récente prend les raccourcis.
   const amenee = useRef(false);
   useEffect(() => {
+    // À chaque changement de main, la seconde repart, et le numéro en attente ne part plus.
+    if (keyed) derniereFrappe.current = Date.now();
     calme.current = false;
-    suite.current = false;
-    amenee.current = false;
-    if (!keyed) return;
-    let depuis = Date.now();
-    const frappe = (event: globalThis.KeyboardEvent) => {
-      // Maj seule précède un chiffre en AZERTY : ce n'est pas une frappe.
-      if (TOUCHES_DE_COMBINAISON.has(event.key)) return;
-      if (event.key === "Tab" || event.key.startsWith("Arrow"))
-        amenee.current = false;
-      const maintenant = Date.now();
-      const ecart = Math.abs(maintenant - depuis);
-      depuis = maintenant;
-      if (
-        suite.current &&
-        (event.key === "Enter" || /^[0-9]$/.test(event.key))
-      ) {
-        calme.current = true;
-        return;
-      }
-      // La valeur absolue : une horloge reculée ne bloque pas les touches.
-      calme.current = ecart >= CALME_AVANT_TOUCHES_MS;
-      if (!suite.current) return;
-      suite.current = false;
+    if (enAttente.current) {
+      enAttente.current = false;
       shortcutChoice.current = undefined;
       localChoice.current = undefined;
+    }
+  }, [keyed]);
+  const ecoute = waiting && !submitting;
+  useEffect(() => {
+    if (!ecoute) return;
+    const frappe = (event: globalThis.KeyboardEvent) => {
+      // Maj seule précède un chiffre en AZERTY : ce n'est pas une frappe.
+      if (TOUCHES_SANS_EFFET.has(event.key)) return;
+      const maintenant = Date.now();
+      // La valeur absolue : une horloge reculée ne bloque pas les touches.
+      calme.current =
+        Math.abs(maintenant - derniereFrappe.current) >= CALME_AVANT_TOUCHES_MS;
+      derniereFrappe.current = maintenant;
+      if (event.key === "Enter") return;
+      if (event.key === "Tab" || event.key.startsWith("Arrow")) {
+        // La personne se déplace dans la carte : la suite est à elle.
+        enAttente.current = false;
+        amenee.current = false;
+        return;
+      }
+      if (enAttente.current) {
+        enAttente.current = false;
+        shortcutChoice.current = undefined;
+        localChoice.current = undefined;
+        setPicked(undefined);
+      }
+      // L'espace d'une phrase cocherait la réponse qui a reçu le focus.
+      if (event.key === " " && amenee.current && !calme.current)
+        event.preventDefault();
     };
-    const pointeur = () => {
-      amenee.current = false;
+    const parLaPersonne = (event: Event) => {
+      if (
+        event.type === "pointerdown" ||
+        !(event.target instanceof Node && card.current?.contains(event.target))
+      )
+        amenee.current = false;
     };
     window.addEventListener("keydown", frappe, true);
-    window.addEventListener("pointerdown", pointeur, true);
+    window.addEventListener("pointerdown", parLaPersonne, true);
+    window.addEventListener("focusin", parLaPersonne, true);
     return () => {
       window.removeEventListener("keydown", frappe, true);
-      window.removeEventListener("pointerdown", pointeur, true);
+      window.removeEventListener("pointerdown", parLaPersonne, true);
+      window.removeEventListener("focusin", parLaPersonne, true);
     };
-  }, [keyed]);
+  }, [ecoute]);
   useEffect(() => {
     shortcutChoice.current = undefined;
     if (!pickFirst && (keyed || !newest))
@@ -304,6 +322,15 @@ export function DecisionCard({
     }
   };
 
+  /** Escouade (#2191) : un numéro tapé dans la page, qu'Entrée seule peut envoyer. */
+  const pickFromPage = (digit: string, fromDocument = false) => {
+    pickByNumber(digit, fromDocument);
+    const value = values[Number(digit) - 1];
+    // Une réponse libre se tape à la suite, dans son champ.
+    enAttente.current = value !== undefined && value !== OTHER;
+    amenee.current = card.current?.contains(document.activeElement) ?? false;
+  };
+
   // Les détails et les radios d'une validation gardent leurs propres touches,
   // même si une autre demande arrive. Ne jamais laisser un chiffre invalide
   // atteindre le raccourci global d'une carte qui aurait plus de choix.
@@ -337,8 +364,11 @@ export function DecisionCard({
     event.stopPropagation();
     event.preventDefault();
     if (submitting || !waiting) return;
-    // Escouade (#2191) : la rafale qui a amené le focus ici n'est pas une réponse.
-    if (keyed && amenee.current && !calme.current) return;
+    // Escouade (#2191) : amené ici par un numéro tapé dans la page, le focus n'exempte pas du calme.
+    if (amenee.current && event.key !== "Enter") {
+      if (calme.current) pickFromPage(event.key);
+      return;
+    }
     if (button && !keyed) {
       cancelChoice();
       return;
@@ -399,11 +429,12 @@ export function DecisionCard({
             )
               return;
             event.preventDefault();
-            if (!card.current?.contains(focus)) {
-              suite.current = true;
-              amenee.current = true;
-            }
-            pickByNumber(digit, focus === document.body);
+            if (
+              card.current?.contains(focus) ||
+              focus?.hasAttribute("data-decision-submit")
+            )
+              pickByNumber(digit);
+            else pickFromPage(digit, focus === document.body);
           },
           options: { preventDefault: false },
         }));
