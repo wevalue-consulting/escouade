@@ -356,38 +356,61 @@ describe("#1269, titres et droits du propriétaire du fil", () => {
   });
 
   /** #2215 : la demande du bouton est toujours la même ; le fichier joint nomme la réunion. */
-  for (const [filename, reponse, attendu, appels] of [
+  for (const [filename, reponse, attendu] of [
     [
       "2026-12-10_comite-littoral.vtt",
       "## Décisions",
       "Compte rendu : 2026-12-10 comite-littoral",
-      0,
     ],
-    [
-      "Réunion budget.docx.srt",
-      "Rien.",
-      "Compte rendu : Réunion budget.docx",
-      0,
-    ],
+    ["Réunion budget.docx.srt", "Rien.", "Compte rendu : Réunion budget"],
+    ["Point CODIR.vtt", "Rien.", "Compte rendu : Point CODIR"],
+    ["Budget2027.vtt", "Rien.", "Compte rendu : Budget2027"],
     [
       "transcript (2).srt",
       "# Brouillon de compte rendu : comité Littoral\n\n## Décisions",
       "Brouillon de compte rendu : comité Littoral",
-      0,
     ],
     [
-      "GMT20261210-090000_Recording.vtt",
+      "meeting_saved_closed_caption.txt",
       "Voici.\n\n# **Compte rendu** du comité Rivage",
       "Compte rendu du comité Rivage",
-      0,
     ],
     [
-      "transcription.srt",
-      "# Compte rendu de la réunion\n\n## Décisions",
-      "Compte rendu du 1 janvier 2027",
-      0,
+      "GMT20261210-090000_Recording_1920x1080.transcript.vtt",
+      "# Draft meeting minutes",
+      "Compte rendu du 10 décembre 2026",
     ],
-    ["export.vtt", "## Décisions\n- Une.", "Titre du modèle", 1],
+    [
+      "Enregistrement de la réunion 01-12-2026.srt",
+      "# Compte rendu – Brouillon",
+      "Compte rendu du 1er décembre 2026",
+    ],
+    [
+      "Transcription de la réunion.srt",
+      "# Compte rendu de la réunion\n\n## Décisions",
+      "Compte rendu demandé le 1er janvier 2027",
+    ],
+    [
+      "Nouvel enregistrement 12.srt",
+      "# Projet de compte rendu",
+      "Compte rendu demandé le 1er janvier 2027",
+    ],
+    [
+      "3f2a9c1e-7b54-4d08-9e6f-5c1d2ab3e471.vtt",
+      "# Diffusion du compte rendu",
+      "Compte rendu demandé le 1er janvier 2027",
+    ],
+    [
+      "sans titre.srt",
+      "## Durée : 45 minutes",
+      "Compte rendu demandé le 1er janvier 2027",
+    ],
+    [
+      "export 2026-02-31.vtt",
+      "## Décisions du comité Littoral",
+      "Compte rendu demandé le 1er janvier 2027",
+    ],
+    ["—.vtt", "Rien.", "Compte rendu demandé le 1er janvier 2027"],
   ] as const)
     test(`le sujet d'un compte rendu, ${filename} : ${attendu}`, async () => {
       const channel = await createUsedChannel(await createUser());
@@ -421,8 +444,38 @@ describe("#1269, titres et droits du propriétaire du fil", () => {
         }),
       );
       expect((await summaryOf(channel.id))?.summary).toBe(attendu);
-      expect(calls).toBe(appels);
+      expect(calls).toBe(0);
     });
+
+  test("la demande du bouton après la mention du collègue IA prend aussi le nom du fichier", async () => {
+    const channel = await createUsedChannel(await createUser());
+    await offer(channel.id);
+    await summariseClaimedChannels(
+      options({
+        transcript: {
+          getThreadMessages: async () => ({
+            messages: [
+              {
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text: `@Assistant général ${MINUTES_REQUEST_FR}`,
+                  },
+                  { type: "document", metadata: { filename: "littoral.vtt" } },
+                ],
+              },
+              { role: "assistant", content: "Voici." },
+            ],
+          }),
+        },
+        title: titler("Titre du modèle"),
+      }),
+    );
+    expect((await summaryOf(channel.id))?.summary).toBe(
+      "Compte rendu : littoral",
+    );
+  });
 
   test("un fichier joint à une autre demande ne nomme pas le sujet", async () => {
     const channel = await createUsedChannel(await createUser());

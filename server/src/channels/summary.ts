@@ -9,7 +9,10 @@
  */
 
 import type { TokenUsage } from "@ag-ui/client";
-import { isMinutesMessage } from "@openbot/shared/meeting-minutes";
+import {
+  isMinutesMessage,
+  isMinutesRequest,
+} from "@openbot/shared/meeting-minutes";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { and, asc, eq, isNotNull, isNull, notExists, sql } from "drizzle-orm";
 import { refusDeTitrage } from "../consommation/budget";
@@ -447,58 +450,117 @@ async function openingOf(
   return null;
 }
 
-/** Un nom de fichier qui ne dit pas de quelle réunion il vient. */
-const NOM_SANS_REUNION =
-  /^(?:(?:audio|captions?|enregistrement|export|gmt|meeting|recording|reunion|sous titres|subtitles?|teams|transcript|transcription|transcripts|video|visio|webex|zoom)|[\d\s().:-]|t\d|copie)+$/u;
-/** Un titre de compte rendu qui ne nomme pas la réunion. */
-const TITRE_SANS_REUNION =
-  /^(?:brouillon(?: de| du)? )?(?:compte rendu|cr|minutes)(?: de| de la| d une)?(?: reunion| seance)?$/u;
+/**
+ * Les mots qui ne nomment aucune réunion, dans un nom de fichier ou un titre : ceux des exports (Teams,
+ * Zoom, Webex, Visio, Transcripts), d'un compte rendu et de ses rubriques, et les mots vides. Sans
+ * accent. Un nom qui n'a que ceux-là ne distingue pas deux réunions.
+ */
+const MOTS_SANS_REUNION = new Set(
+  `a an and au aux avec ce cette d dans de des du en et for from in is l la le les my of on par pour sans
+  sur the to un une with
+  anglais audio auto automatique caption captioned captions cc chat closed copie copy default defaut
+  document documents download draft en english enregistrement enregistrements export exports fichier file
+  final finale fr francais french generated gmt google live meet meeting meetings microsoft minutes minute
+  new nom note notes nouveau nouvel nouvelle original recorded recording recordings reunion reunions rev
+  saved seance session sous sub subs subtitle subtitles teams telechargement text texte titre titres
+  transcribed transcript transcription transcriptions transcripts transcripteur untitled utc version video
+  visio visioconference visios webex webvtt zoom
+  docx m4a md mp3 mp4 srt txt vtt wav
+  action actions brouillon compte comptes confirmer cr date decision decisions diffusion duree ecartees
+  extrait heure integral jour ordre participants point points projet propositions provisoire rendu rendus
+  synthese validation`.split(/\s+/),
+);
 
-/** Les titres sont en français, et le jour est celui de la personne, pas celui du serveur (UTC). */
+/** Ce texte a-t-il un mot qui nomme la réunion ? Ni un mot de la liste, ni une date, ni un identifiant. */
+function nommeUneReunion(texte: string): boolean {
+  return texte
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .some(
+      (mot) =>
+        !MOTS_SANS_REUNION.has(mot) &&
+        !/^(?=.*\d)[\da-f]{4,}$/.test(mot) &&
+        (mot.match(/\p{L}/gu)?.length ?? 0) >= 2 &&
+        !MOTS_SANS_REUNION.has(mot.replace(/\d+/g, "")),
+    );
+}
+
+/** Le jour écrit dans un nom de fichier (`2026-12-10`, `GMT20261210-…`, `10-12-2026`), ou null. */
+function jourDuNom(nom: string): Date | null {
+  const iso =
+    /(?<!\d)(20\d\d)([-_. ]?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!\d)/.exec(
+      nom,
+    );
+  const francais =
+    /(?<!\d)(0[1-9]|[12]\d|3[01])([-_. ])(0[1-9]|1[0-2])\2(20\d\d)(?!\d)/.exec(
+      nom,
+    );
+  const [annee, mois, jour] = iso
+    ? [iso[1], iso[3], iso[4]]
+    : francais
+      ? [francais[4], francais[3], francais[1]]
+      : [];
+  if (!annee || !mois || !jour) return null;
+  // À midi : le même jour à Paris. Un 31 février, lui, change de mois.
+  const date = new Date(`${annee}-${mois}-${jour}T12:00:00Z`);
+  return date.getUTCDate() === Number(jour) ? date : null;
+}
+
+/** Un jour en toutes lettres : les titres sont en français, et le jour est celui de Paris, pas d'UTC. */
 const JOUR = new Intl.DateTimeFormat("fr-FR", {
   dateStyle: "long",
   timeZone: "Europe/Paris",
 });
-
-/** Sans accent, casse ni ponctuation, pour comparer aux deux règles ci-dessus. */
-const motsNus = (texte: string) =>
-  texte
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}().:-]+/gu, " ")
-    .trim();
+const enLettres = (date: Date) => JOUR.format(date).replace(/^1 /, "1er ");
 
 /**
  * Escouade (#2215) : le titre d'un sujet ouvert par « Préparer le compte rendu ». La demande de ce
  * bouton est toujours la même : le modèle, qui ne lit qu'elle, nommait toutes les réunions pareil. Le
  * nom du fichier joint les distingue, et la personne le cherche. S'il ne dit rien, le premier titre du
- * compte rendu ; à défaut, le jour où le sujet a été ouvert. Lus ici seulement : rien de plus ne part chez le fournisseur, et aucun appel n'est fait.
+ * compte rendu ; puis le jour écrit dans le nom du fichier ; à défaut, le jour de la demande, dit comme
+ * tel, car la réunion a pu avoir lieu avant. Lus ici seulement : rien de plus ne part chez le
+ * fournisseur, et aucun appel n'est fait.
  */
 function titreDuCompteRendu(
   demande: unknown,
   reponse: string,
   ouvertLe: Date,
 ): string | null {
-  if (!isMinutesMessage(demande)) return null;
+  if (!isMinutesMessage(demande, nomMentionne(demande))) return null;
   const nom = nomDuFichier((demande as unknown[])[1])
-    .replace(/\.[a-z0-9]{1,5}$/i, "")
+    .replace(/(?:\.[a-z0-9]{2,5})+$/i, "")
     .replace(/[_\s]+/g, " ")
     .trim();
-  if (nom && !NOM_SANS_REUNION.test(motsNus(nom)))
+  if (nommeUneReunion(nom))
     return oneLine(`Compte rendu : ${nom}`, MAX_TITLE_GRAPHEMES);
   const titre = plainLine(
     /^#{1,3}[ \t]+(.+)$/m.exec(reponse)?.[1] ?? "",
     MAX_TITLE_GRAPHEMES,
   );
-  // Une rubrique (« Décisions ») n'est pas un titre : il doit dire « compte rendu », et de quoi.
-  const nu = motsNus(titre)
-    .replace(/[().:-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return /\b(?:compte rendu|minutes)\b/.test(nu) && !TITRE_SANS_REUNION.test(nu)
-    ? titre
-    : `Compte rendu du ${JOUR.format(ouvertLe)}`;
+  // Une rubrique (« Décisions du comité ») n'est pas un titre : il doit dire qu'il est un compte rendu.
+  if (
+    /\b(?:comptes?[ -]rendus?|minutes)\b/i.test(titre) &&
+    nommeUneReunion(titre)
+  )
+    return titre;
+  const jour = jourDuNom(nom);
+  return jour
+    ? `Compte rendu du ${enLettres(jour)}`
+    : `Compte rendu demandé le ${enLettres(ouvertLe)}`;
+}
+
+/** #1554 : le nom du collègue IA, quand sa mention précède la demande du bouton (`@Nom Prépare…`). */
+function nomMentionne(demande: unknown): string | undefined {
+  const texte = Array.isArray(demande) ? textOf(demande.slice(0, 1)) : "";
+  if (!texte.startsWith("@")) return;
+  for (
+    let fin = texte.indexOf(" ");
+    fin > 0 && fin <= 120;
+    fin = texte.indexOf(" ", fin + 1)
+  )
+    if (isMinutesRequest(texte.slice(fin + 1))) return texte.slice(1, fin);
 }
 
 function nomDuFichier(piece: unknown): string {
