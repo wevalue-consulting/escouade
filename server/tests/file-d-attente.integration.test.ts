@@ -352,6 +352,43 @@ describe("la file des messages, en base", () => {
       expect(await rows(threadId)).toHaveLength(0);
     });
 
+    test("un retrait se redemande, et une remise en retard ne le défait pas", async () => {
+      const { owner, channelId, threadId, file, id, add } = await setup();
+      const remove = () => file.remove(owner, channelId, id);
+      // Jamais arrivé : dit une fois, puis tenu.
+      expect((await refusal(remove())).code).toBe("queue.not_found");
+      await expect(add()).rejects.toBeInstanceOf(AlreadyGoneError);
+      await remove();
+      expect(await rows(threadId)).toHaveLength(0);
+
+      // Arrivé, retiré, et la réponse du retrait perdue : la seconde demande répond pareil.
+      const second = randomUUID();
+      await add("Second", second);
+      await file.remove(owner, channelId, second);
+      await file.remove(owner, channelId, second);
+
+      // Au même instant : jamais une ligne qui reste.
+      for (let n = 0; n < 5; n++) {
+        const both = randomUUID();
+        await Promise.allSettled([
+          add("Ensemble", both),
+          file.remove(owner, channelId, both),
+        ]);
+        expect(await rows(threadId)).toHaveLength(0);
+      }
+    });
+
+    test("retirer un message parti, sa ligne effacée : le serveur dit qu'il est parti", async () => {
+      const { owner, channelId, file, id, add } = await setup();
+      await add();
+      const claimed = await file.claim(owner, channelId);
+      await file.settle(owner, channelId, claimed?.messageId ?? "");
+      expect(await refusal(file.remove(owner, channelId, id))).toEqual({
+        status: 409,
+        code: "queue.already_sent",
+      });
+    });
+
     test("refusé par une file pleine, il peut revenir ; déjà dedans, il n'est pas refusé", async () => {
       const { owner, channelId, threadId, file, id, add } = await setup();
       const first = await add("Premier", randomUUID());

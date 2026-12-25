@@ -408,6 +408,20 @@ export async function handOverMessage({
   return received;
 }
 
+/**
+ * Escouade (#2116) : retire un message dont une remise est partie sans réponse. Se redemande sans
+ * risque : le serveur garde le retrait, même si la remise arrive après lui.
+ */
+export async function withdrawMessage(
+  channelId: string,
+  id: string,
+): Promise<void> {
+  await client(`${queuePath(channelId)}/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    signal: AbortSignal.timeout(HAND_OVER_MS),
+  });
+}
+
 /** **Retirer** : tant qu'il attend. Un message déjà parti au collègue IA ne se retire plus. */
 export function removeQueuedMessageMutationOptions(queryClient: QueryClient) {
   return sessionMutationOptions({

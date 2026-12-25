@@ -622,6 +622,13 @@ Tant que le serveur n'a pas votre message (#2116) :
 - **Le bandeau reste**, même réseau revenu : « Vos messages ne sont pas encore envoyés. Ils partiront
   dès que possible, si cette page reste ouverte. » La page redemande au serveur jusqu'à sa réponse. Si
   c'est la réponse qui s'est perdue, le serveur reconnaît le message : il ne part qu'une fois.
+- **Un message de plus de 16 000 caractères**, ou une réponse à une question, ne va pas dans la file du
+  serveur. Il attend dans la page que la conversation soit libre, puis part de lui-même, après ce que
+  vous avez écrit avant lui, que la conversation soit ouverte ou non. Il part alors à part, et non avec
+  les autres.
+- **Retirer** un message que le serveur a peut-être déjà : la page lui demande de le retirer jusqu'à sa
+  réponse, même si vous changez d'écran, et ne l'envoie plus. Gardez la page ouverte jusque-là. S'il était
+  déjà parti au collègue IA, l'écran le dit, ou la conversation quand vous la rouvrez.
 
 **Limite connue** : un message pas encore envoyé n'existe que dans la page. Rien n'est copié sur
 l'appareil, que quelqu'un d'autre peut utiliser après vous. Un navigateur arrêté de force ou un
@@ -638,9 +645,9 @@ Vous pouvez préparer votre réponse dans **Message** et l'envoyer une fois le p
 message parti. Si les deux attendent une reprise, confirmez chaque envoi séparément.
 
 Si des messages attendent aussi sur le serveur, ceux de cet onglet les rejoignent, et tous partent
-ensemble. Un message que le serveur a refusé reste dans l'onglet et part d'abord. Un autre onglet peut déjà traiter ceux du serveur. Si le serveur
-demande une confirmation, relisez les messages restants puis choisissez **Envoyer les
-messages en attente**. La reprise des messages de cet onglet ne vaut pas confirmation
+ensemble. Un message que le serveur a refusé reste dans l'onglet et part d'abord. Un autre onglet
+peut déjà traiter ceux du serveur. Si le serveur demande une confirmation, relisez les messages
+restants puis choisissez **Envoyer les messages en attente**. La reprise des messages de cet onglet ne vaut pas confirmation
 pour ceux du serveur (#1127).
 
 Dans une conversation de groupe, votre message n'est pas envoyé non plus : il attend en bas de la

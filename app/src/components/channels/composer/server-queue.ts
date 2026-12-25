@@ -6,6 +6,7 @@ import {
   messagesReunis,
   type QueuedAttachmentWire,
   type QueuedMessageWire,
+  type QueueWire,
   TAB_TURN_HEARTBEAT_MS,
 } from "@openbot/shared/file-d-attente";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -17,6 +18,7 @@ import {
   handOverMessage,
   queueMessageMutationOptions,
   removeQueuedMessageMutationOptions,
+  withdrawMessage,
 } from "@/lib/channels/mutations";
 import {
   channelQueueQueryOptions,
@@ -57,6 +59,15 @@ export type ServerQueue = {
    * risque : le serveur n'en garde qu'un. Lève sur un refus, ou quand la réponse n'est pas venue.
    */
   handOver?: (message: QueuedMessage) => Promise<void>;
+  /** Escouade (#2116) : retire un message peut-être arrivé. Se redemande jusqu'à une réponse. */
+  withdraw?: (id: string) => Promise<void>;
+  /** Escouade (#2116) : relit la file, pour une conversation que la personne a quittée. */
+  reread?: () => Promise<QueueWire>;
+  /**
+   * Escouade (#2116) : la file telle qu'elle est maintenant. `messages` est celle du dernier rendu, qui
+   * peut ne pas montrer encore un message que le serveur vient d'accepter.
+   */
+  latest?: () => QueueWire | undefined;
   /** **Retirer**, tant qu'il attend. Lève s'il est parti entre-temps, refus que l'écran dit. */
   remove: (id: string) => Promise<void>;
   /** Prend ce qui attend pour un seul tour, ou rien. */
@@ -339,8 +350,28 @@ export function useServerQueue(
             ? current
             : { ...current, messages: [...current.messages, received] },
         );
+      const read = queryClient.invalidateQueries(filters);
+      // Déjà parti : la relecture dit si son tour tourne, avant que la suite ne parte.
+      if (!received) await read;
+    },
+    withdraw: async (id) => {
+      if (session !== outboxSession()) return;
+      await withdrawMessage(channelId, id);
+      if (session !== outboxSession()) return;
+      await queryClient.cancelQueries(filters);
+      if (session !== outboxSession()) return;
+      queryClient.setQueryData(
+        options.queryKey,
+        (current) =>
+          current && {
+            ...current,
+            messages: current.messages.filter((message) => message.id !== id),
+          },
+      );
       void queryClient.invalidateQueries(filters);
     },
+    latest: () => queryClient.getQueryData(options.queryKey),
+    reread: () => queryClient.fetchQuery({ ...options, staleTime: 0 }),
     remove: async (id) => {
       await remove.mutateAsync({ channelId, id });
     },

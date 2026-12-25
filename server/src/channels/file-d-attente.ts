@@ -1003,6 +1003,11 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
      * Retire un message tant qu'il attend. Sa ligne s'efface, et les pièces jointes qu'il portait
      * avec elle : rien d'autre ne les nomme. Un message déjà pris pour un tour (ou lu, #428) ne se
      * retire plus.
+     *
+     * Escouade (#2116) : LE RETRAIT SE REDEMANDE, ET TIENT CONTRE UNE REMISE EN RETARD. La page qui a
+     * remis un message sans avoir la réponse demande son retrait jusqu'à ce qu'on lui réponde. L'identifiant
+     * retiré est gardé, même jamais reçu : la remise qui arrive après n'ajoute rien, et le même retrait
+     * répond pareil. Reçu puis disparu sans avoir été retiré, le message est parti : c'est dit.
      */
     async remove(
       actorId: string,
@@ -1013,7 +1018,16 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
       if (!thread) throw notFound();
       if (!UUID_SHAPE.test(id))
         throw new QueueRefusedError(personError("queue.not_found"), 404);
-      await database.transaction(async (tx) => {
+      const outcome = await database.transaction(async (tx) => {
+        // Le verrou de l'ajout : une remise du même message passe avant, ou après et le trouve retiré.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${`queued_messages:${thread.threadId}`}))`,
+        );
+        const received = {
+          kind: QUEUE_RECEIVED_KIND,
+          key: `${thread.threadId}:${id.toLowerCase()}`,
+        };
+        const withdrawn = { payload: { withdrawn: true } };
         const [deleted] = await tx
           .delete(queuedMessages)
           .where(
@@ -1035,10 +1049,34 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
               ),
             )
             .limit(1);
-          throw still
-            ? new QueueRefusedError(personError("queue.already_sent"), 409)
-            : new QueueRefusedError(personError("queue.not_found"), 404);
+          if (still) return "sent";
+          const [first] = await tx
+            .insert(workItems)
+            .values({ ...received, ...withdrawn, finishedAt: sql`now()` })
+            .onConflictDoNothing()
+            .returning({ key: workItems.key });
+          if (first) return "unknown";
+          const [known] = await tx
+            .select({ payload: workItems.payload })
+            .from(workItems)
+            .where(
+              and(
+                eq(workItems.kind, received.kind),
+                eq(workItems.key, received.key),
+              ),
+            );
+          return (known?.payload as { withdrawn?: unknown } | undefined)
+            ?.withdrawn === true
+            ? "withdrawn"
+            : "sent";
         }
+        await tx
+          .insert(workItems)
+          .values({ ...received, ...withdrawn, finishedAt: sql`now()` })
+          .onConflictDoUpdate({
+            target: [workItems.kind, workItems.key],
+            set: withdrawn,
+          });
         if (deleted.attachmentIds.length > 0)
           await tx
             .delete(attachments)
@@ -1049,7 +1087,12 @@ export function createFileDAttente(deps: FileDAttenteDeps) {
                 isNull(attachments.attachedAt),
               ),
             );
+        return "withdrawn";
       });
+      if (outcome === "sent")
+        throw new QueueRefusedError(personError("queue.already_sent"), 409);
+      if (outcome === "unknown")
+        throw new QueueRefusedError(personError("queue.not_found"), 404);
       await announce(thread);
     },
 

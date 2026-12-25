@@ -34,7 +34,12 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
-import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
+import {
+  forgetOfflineOutbox,
+  leaveOffline,
+  outboxSession,
+} from "@/components/channels/composer/offline-outbox";
+import type { QueuedMessage } from "@/components/channels/composer/queue";
 import { useServerQueue } from "@/components/channels/composer/server-queue";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { useStartChannel } from "@/lib/channels/start";
@@ -57,6 +62,10 @@ type Post = { id: string; text: string };
 const server = {
   rows: [] as QueuedMessageWire[],
   seen: new Set<string>(),
+  /** Les identifiants retirés, même jamais reçus. */
+  withdrawn: new Set<string>(),
+  /** Les prochains retraits restent sans réponse. */
+  removalsDown: 0,
   working: false,
   /** Chaque ajout reçu, dans l'ordre, refusé ou non. */
   posts: [] as Post[],
@@ -82,6 +91,8 @@ const refusal = (status: number, code: string) =>
 
 /** Ce que la conversation a fait partir, avec l'identifiant de la prise s'il y en a une. */
 let runs: ComposerDraft[] = [];
+/** Quand elle est posée, un envoi de la conversation échoue. */
+let runsFail = false;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -97,8 +108,17 @@ beforeAll(() => {
         const id = path.slice(base.length + 1);
         server.removed.push(id);
         await server.removal;
-        if (!server.rows.some((row) => row.id === id))
+        if (server.removalsDown-- > 0)
+          return new NativeResponse("", { status: 502 });
+        const waits = server.rows.some((row) => row.id === id);
+        const again = server.withdrawn.has(id);
+        if (!waits && !again && server.seen.has(id))
+          return refusal(409, "queue.already_sent");
+        server.withdrawn.add(id);
+        if (!waits && !again && !server.seen.has(id)) {
+          server.seen.add(id);
           return refusal(404, "queue.not_found");
+        }
         server.rows = server.rows.filter((row) => row.id !== id);
         return new NativeResponse(null, { status: 204 });
       }
@@ -150,6 +170,8 @@ beforeEach(() => {
   Object.assign(server, {
     rows: [],
     seen: new Set(),
+    withdrawn: new Set(),
+    removalsDown: 0,
     working: false,
     posts: [],
     removed: [],
@@ -160,6 +182,7 @@ beforeEach(() => {
     removal: undefined,
   });
   runs = [];
+  runsFail = false;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 afterEach(async () => {
@@ -193,6 +216,7 @@ function Fil({ questionId }: { questionId?: string }) {
       messages={[]}
       onSubmit={async (draft) => {
         runs.push(draft);
+        if (runsFail) throw new Error("Indisponible");
       }}
       questionId={questionId}
       queueWhileBusy
@@ -291,7 +315,7 @@ test("un message écrit en ligne, pris dans la file du serveur, peut toujours r�
   });
   await open();
   await waitFor(() => expect(runs).toHaveLength(1));
-  expect(runs[0]?.ordinaryLocalMessage).toBeUndefined();
+  expect(runs.map((run) => run.ordinaryLocalMessage)).toEqual([undefined]);
 });
 
 test("l'accusé de réception se perd : redemandé sous le même identifiant, il ne part qu'une fois", async () => {
@@ -435,6 +459,27 @@ test("rouverte pendant une remise sans réponse, la conversation ne l'envoie pas
   expect(new Set(server.posts.map((post) => post.id)).size).toBe(1);
 });
 
+test("rouverte puis quittée avant d'avoir relu la file, elle remet encore sous le même identifiant", async () => {
+  const view = await open();
+  await writeOffline(view, "Note du comité");
+  view.rerender(page(<p>Ailleurs</p>));
+  server.answer = ["lost", "lost"];
+  await act(async () => network(true));
+  await waitFor(() => expect(server.posts).toHaveLength(1));
+  client.clear();
+  server.noQueue = true;
+  view.rerender(page(<Fil />));
+  await view.findByText("Note du comité");
+  server.noQueue = false;
+  view.rerender(page(<p>Ailleurs</p>));
+  await act(async () => network(true));
+  await waitFor(() => expect(runs).toHaveLength(1), { timeout: 4500 });
+  await settleReactWork();
+  expect(runs[0]?.messageId).toBe("prise-1");
+  expect(runs).toHaveLength(1);
+  expect(new Set(server.posts.map((post) => post.id)).size).toBe(1);
+});
+
 test("un refus du serveur est dit et n'est pas redemandé : la personne envoie elle-même, une fois", async () => {
   server.answer = [refusal(400, "queue.too_long")];
   const view = await open();
@@ -484,22 +529,160 @@ test("file du serveur pleine : elle part d'abord, puis le message y va", async (
   ]);
 });
 
-test("trop long pour la file du serveur, il part comme un envoi ordinaire", async () => {
-  const view = await open();
+const LONG = "a".repeat(MAX_QUEUED_TEXT + 1);
+async function pasteOffline(view: View, words: string) {
   act(() => network(false));
   const box = view.getByRole("textbox", { name: "Message" });
-  const long = "a".repeat(MAX_QUEUED_TEXT + 1);
   await act(async () => {
-    box.textContent = long;
+    box.textContent = words;
     fireEvent.input(box);
   });
   fireEvent.submit(view.container.querySelector("form") as HTMLFormElement);
   await settleReactWork();
+}
+/** Le long message par son nom : comparer 16 000 caractères à chaque essai de `waitFor` prend une seconde. */
+const sentTexts = () => runs.map((draft) => draft.text.replace(LONG, "LONG"));
+const freed = async () => {
+  server.working = false;
+  await act(async () => {
+    await client.invalidateQueries();
+  });
+};
+
+test("trop long pour la file du serveur, il part comme un envoi ordinaire", async () => {
+  const view = await open();
+  await pasteOffline(view, LONG);
   expect(states(view)).toEqual(["Not sent yet"]);
   await act(async () => network(true));
-  await waitFor(() => expect(runs).toHaveLength(1));
-  expect(runs[0]?.text).toHaveLength(long.length);
+  await waitFor(() => expect(sentTexts()).toEqual(["LONG"]));
   expect(server.posts).toHaveLength(0);
+});
+
+test("un message court puis un trop long : les deux partent, dans l'ordre et sans geste", async () => {
+  const view = await open();
+  await writeOffline(view, "Court");
+  await pasteOffline(view, LONG);
+  await act(async () => network(true));
+  await waitFor(() => expect(sentTexts()).toEqual(["Court", "LONG"]), {
+    timeout: 1500,
+  });
+  await settleReactWork();
+  expect(runs).toHaveLength(2);
+  expect(asksBeforeLeaving()).toBe(false);
+});
+
+test("le trop long attend son tour, le bandeau le dit, et ce qui s'écrit ensuite reste derrière lui", async () => {
+  server.working = true;
+  const view = await open();
+  await writeOffline(view, "Court");
+  await pasteOffline(view, LONG);
+  await act(async () => network(true));
+  await waitFor(() => expect(server.rows).toHaveLength(1));
+  expect(view.getByText(BANNER)).toBeTruthy();
+  await write(view, "Ensuite");
+  expect(runs).toHaveLength(0);
+  expect(server.posts.map((post) => post.text)).toEqual(["Court"]);
+  await freed();
+  await waitFor(() => expect(sentTexts()).toEqual(["Court", "LONG\nEnsuite"]));
+});
+
+test("un message court puis un trop long, conversation quittée : les deux partent aussi, dans l'ordre", async () => {
+  server.working = true;
+  const view = await open();
+  await writeOffline(view, "Court");
+  await pasteOffline(view, LONG);
+  view.rerender(page(<p>Ailleurs</p>));
+  await settleReactWork();
+  await act(async () => network(true));
+  await waitFor(() => expect(server.rows).toHaveLength(1));
+  await settleReactWork();
+  expect(runs).toHaveLength(0);
+  expect(asksBeforeLeaving()).toBe(true);
+  server.working = false;
+  await waitFor(() => expect(sentTexts()).toEqual(["Court", "LONG"]), {
+    timeout: 4500,
+  });
+  await settleReactWork();
+  expect(runs).toHaveLength(2);
+  expect(asksBeforeLeaving()).toBe(false);
+});
+
+test("un trop long seul, conversation quittée au travail : il attend la fin du tour, puis part", async () => {
+  server.working = true;
+  const view = await open();
+  await pasteOffline(view, LONG);
+  view.rerender(page(<p>Ailleurs</p>));
+  await settleReactWork();
+  await act(async () => network(true));
+  await settleReactWork();
+  expect(runs).toHaveLength(0);
+  server.working = false;
+  await waitFor(() => expect(sentTexts()).toEqual(["LONG"]), {
+    timeout: 4500,
+  });
+});
+
+test("conversation quittée, un envoi qui échoue retient la suite pour la personne", async () => {
+  runsFail = true;
+  const view = await open();
+  await writeOffline(view, "Court");
+  await pasteOffline(view, LONG);
+  view.rerender(page(<p>Ailleurs</p>));
+  await act(async () => network(true));
+  await waitFor(() => expect(sentTexts()).toEqual(["Court"]));
+  await settleReactWork();
+  await act(async () => network(true));
+  await settleReactWork();
+  expect(sentTexts()).toEqual(["Court"]);
+  expect(asksBeforeLeaving()).toBe(true);
+});
+
+test("réponse à une question, conversation quittée : elle attend la fin du tour, puis la suite part à son tour", async () => {
+  const message = (id: string, extra: Partial<QueuedMessage> = {}) => ({
+    id,
+    text: id,
+    commandIds: [],
+    attachments: [],
+    ...extra,
+  });
+  const events: string[] = [];
+  let free = false;
+  network(false);
+  leaveOffline(
+    "quittee",
+    [message("Mardi", { questionId: "q" }), message("Et le budget")],
+    async (messages) => {
+      events.push(`direct ${messages[0]?.id}`);
+      return messages.slice(1);
+    },
+    false,
+    outboxSession(),
+    {
+      handOver: async ({ id }) => {
+        events.push(`remis ${id}`);
+      },
+      take: async () => "none",
+      state: async () => {
+        events.push(free ? "libre" : "au travail");
+        return free ? "free" : "busy";
+      },
+    },
+  );
+  network(true);
+  await settleReactWork();
+  expect(events).toEqual(["au travail"]);
+  free = true;
+  await waitFor(
+    () =>
+      expect(events).toEqual([
+        "au travail",
+        "libre",
+        "direct Mardi",
+        "remis Et le budget",
+      ]),
+    { timeout: 4500 },
+  );
+  expect(asksBeforeLeaving()).toBe(false);
 });
 
 test("Retirer après un accusé perdu : le serveur le retire aussi, et rien ne part", async () => {
@@ -559,6 +742,119 @@ test("Retirer avant toute remise, ou après une remise jamais arrivée, le retir
   await settleReactWork();
   expect(server.rows).toHaveLength(0);
 });
+
+/** Remet, sans réponse, puis retire. */
+async function removeUncertain(view: View, first: "down" | "lost" | "gone") {
+  server.answer = [first];
+  server.unreadable = true;
+  await writeOffline(view, "Note du comité");
+  await act(async () => network(true));
+  await waitFor(() => expect(server.posts).toHaveLength(1));
+  const button = view.getByRole("button", {
+    name: "Remove queued message: Note du comité",
+  });
+  return () => fireEvent.click(button);
+}
+const REMOVING = /Your removal is waiting for the server's answer/;
+
+test.each(["down", "lost"] as const)(
+  "Retirer, puis changer d'écran avant la réponse (remise %s) : le retrait se redemande, rien ne part",
+  async (first) => {
+    server.removalsDown = 1;
+    const view = await open();
+    (await removeUncertain(view, first))();
+    await view.findByText(REMOVING);
+    expect(view.queryByText("Note du comité")).toBeNull();
+    view.rerender(page(<p>Ailleurs</p>));
+    await waitFor(() => expect(server.withdrawn.size).toBe(1), {
+      timeout: 4500,
+    });
+    await act(async () => network(true));
+    await settleReactWork();
+    expect(server.removed).toHaveLength(2);
+    expect(server.rows).toHaveLength(0);
+    expect(server.posts).toHaveLength(1);
+    expect(runs).toHaveLength(0);
+  },
+);
+
+test("Retirer hors ligne après une remise sans réponse, puis changer d'écran : au retour, retiré et jamais remis", async () => {
+  const view = await open();
+  const remove = await removeUncertain(view, "lost");
+  act(() => network(false));
+  remove();
+  await view.findByText(REMOVING);
+  expect(server.removed).toHaveLength(0);
+  view.rerender(page(<p>Ailleurs</p>));
+  await settleReactWork();
+  expect(asksBeforeLeaving()).toBe(false);
+  await act(async () => network(true));
+  await waitFor(() => expect(server.removed).toHaveLength(1));
+  await settleReactWork();
+  expect(server.rows).toHaveLength(0);
+  expect(server.posts).toHaveLength(1);
+  expect(runs).toHaveLength(0);
+});
+
+test("Retirer un message que le serveur montre déjà, puis changer d'écran sans réponse : retiré quand même", async () => {
+  server.working = true;
+  const view = await open();
+  await writeOffline(view, "Note du comité");
+  await act(async () => network(true));
+  await waitFor(() => expect(states(view)).toEqual(["Queued"]));
+  server.removalsDown = 1;
+  fireEvent.click(
+    view.getByRole("button", {
+      name: "Remove queued message: Note du comité",
+    }),
+  );
+  await view.findByText(REMOVING);
+  view.rerender(page(<p>Ailleurs</p>));
+  await waitFor(() => expect(server.rows).toHaveLength(0), { timeout: 4500 });
+  await settleReactWork();
+  expect(runs).toHaveLength(0);
+});
+
+test("tant que le retrait n'a pas de réponse, l'onglet ne prend pas la file du serveur", async () => {
+  server.working = true;
+  const removal = Promise.withResolvers<void>();
+  server.removal = removal.promise;
+  const view = await open();
+  (await removeUncertain(view, "lost"))();
+  await waitFor(() => expect(server.removed).toHaveLength(1));
+  server.unreadable = false;
+  await freed();
+  // Le temps que la vue reçoive la file relue, où le message est encore.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(server.claims).toBe(0);
+  expect(view.queryByText("Note du comité")).toBeNull();
+  await act(async () => removal.resolve());
+  await settleReactWork();
+  expect(runs).toHaveLength(0);
+});
+
+test.each(["ouverte", "quittée"])(
+  "Retirer un message déjà parti le dit, conversation %s",
+  async (where) => {
+    const view = await open();
+    const remove = await removeUncertain(view, "gone");
+    server.removalsDown = where === "quittée" ? 1 : 0;
+    remove();
+    if (where === "quittée") {
+      await view.findByText(REMOVING);
+      view.rerender(page(<p>Ailleurs</p>));
+      await waitFor(() => expect(server.removed).toHaveLength(2), {
+        timeout: 4500,
+      });
+      await settleReactWork();
+      view.rerender(page(<Fil />));
+    }
+    expect((await view.findByRole("alert")).textContent).toContain(
+      "already gone to the Bot",
+    );
+    expect(runs).toHaveLength(0);
+  },
+);
 
 test("à la déconnexion, la page ne demande plus rien et rien n'est remis", async () => {
   const view = await open();

@@ -3,6 +3,7 @@
 
 import { MAX_QUEUED_TEXT } from "@openbot/shared/file-d-attente";
 import { failureCode } from "@/lib/client";
+import { isOnline } from "@/lib/online";
 import type { QueuedMessage } from "./queue";
 
 /**
@@ -35,6 +36,9 @@ export function attemptOf(id: string): Promise<void> | undefined {
 
 export function forgetAttempts(): void {
   attempts.clear();
+  withdrawals.clear();
+  withdrawalNews.clear();
+  tellWithdrawals();
 }
 
 /**
@@ -66,6 +70,119 @@ function verdict(error: unknown): "again" | "full" | "refused" {
   return code === "queue.full" || code === "queue.attachment_limit"
     ? "full"
     : "refused";
+}
+
+/** Un message que la personne a retiré, et que le serveur a peut-être. */
+type Withdrawal = {
+  channelId: string;
+  /** Le serveur n'a pas répondu au premier essai : l'écran dit que le retrait attend. */
+  unanswered: boolean;
+};
+
+/**
+ * LE RETRAIT SUIT LE MESSAGE, PAS LA VUE. La file l'a déjà lâché : rien dans la page ne peut plus le
+ * remettre. Reste à ce que le serveur le lâche aussi, conversation ouverte ou quittée.
+ */
+const withdrawals = new Map<string, Withdrawal>();
+/** Par conversation, ce que le serveur a répondu à un retrait venu trop tard, jusqu'à l'écran. */
+const withdrawalNews = new Map<string, string>();
+const withdrawalListeners = new Set<() => void>();
+let withdrawalVersion = 0;
+
+function tellWithdrawals() {
+  withdrawalVersion += 1;
+  for (const listener of withdrawalListeners) listener();
+}
+
+export function watchWithdrawals(listener: () => void): () => void {
+  withdrawalListeners.add(listener);
+  return () => {
+    withdrawalListeners.delete(listener);
+  };
+}
+
+export const withdrawalsVersion = () => withdrawalVersion;
+
+/** Les retraits de cette conversation que le serveur n'a pas encore confirmés. */
+export function withdrawalsIn(channelId: string | undefined): {
+  ids: string[];
+  unanswered: boolean;
+} {
+  const mine = [...withdrawals].filter(
+    ([, withdrawal]) => withdrawal.channelId === channelId,
+  );
+  return {
+    ids: mine.map(([id]) => id),
+    unanswered: mine.some(([, withdrawal]) => withdrawal.unanswered),
+  };
+}
+
+/** Le refus d'un retrait, rendu une fois à l'écran de sa conversation. */
+export function takeWithdrawalNews(channelId: string): string | undefined {
+  const news = withdrawalNews.get(channelId);
+  withdrawalNews.delete(channelId);
+  return news;
+}
+
+/** Attend l'essai suivant. Le retour du réseau n'attend pas ; hors ligne, lui seul compte. */
+function untilAgain(failures: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", done);
+      resolve();
+    };
+    const timer = isOnline()
+      ? setTimeout(done, AGAIN_MS[Math.min(failures, AGAIN_MS.length - 1)])
+      : undefined;
+    window.addEventListener("online", done);
+  });
+}
+
+/**
+ * Demande au serveur de retirer ce message, jusqu'à sa réponse. `neverArrived` : il ne l'avait pas, et
+ * ses pièces jointes ne sont plus nommées que par la page.
+ */
+export async function withdraw({
+  channelId,
+  id,
+  ask,
+  neverArrived,
+}: {
+  channelId: string;
+  id: string;
+  ask: () => Promise<void>;
+  neverArrived: () => void;
+}): Promise<void> {
+  const withdrawal: Withdrawal = { channelId, unanswered: false };
+  const mine = () => withdrawals.get(id) === withdrawal;
+  withdrawals.set(id, withdrawal);
+  tellWithdrawals();
+  for (let failures = 0; mine(); failures += 1) {
+    try {
+      if (!isOnline()) throw new Error("offline");
+      await ask();
+      if (!mine()) return;
+      break;
+    } catch (error) {
+      if (!mine()) return;
+      if (verdict(error) !== "again") {
+        if (failureCode(error) === "queue.not_found") neverArrived();
+        else
+          withdrawalNews.set(
+            channelId,
+            error instanceof Error ? error.message : String(error),
+          );
+        break;
+      }
+      withdrawal.unanswered = true;
+      tellWithdrawals();
+      await untilAgain(failures);
+    }
+  }
+  if (!mine()) return;
+  withdrawals.delete(id);
+  tellWithdrawals();
 }
 
 export type HandOverOwner = {
