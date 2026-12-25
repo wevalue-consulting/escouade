@@ -241,3 +241,25 @@ test("the last answer's actions stay in view; older ones wait for a pointer or t
   expect(first.closest(".group\\/answer")).not.toBeNull();
   expect(first.className).toContain("motion-safe:transition-opacity");
 });
+
+test("#2220 · a finished answer whose total does not add up says so, outside what Copy takes; one still being written does not", async () => {
+  const faux =
+    "| Item | Amount |\n|---|---|\n| A | 1 200 € |\n| B | 3 400 € |\n\nTotal: 5 600 €.";
+  const messages = [user("u1", "Add these up"), bot("a1", faux)];
+  const encours = render(
+    <ChatTranscript busy messages={messages} restoring={false} />,
+  );
+  expect(encours.queryByText(/Check this total/)).toBeNull();
+  encours.unmount();
+
+  const view = render(<ChatTranscript messages={messages} restoring={false} />);
+  expect(view.getByText(/Check this total/).textContent).toContain(
+    "the answer says 5 600 €, but the rows of the “Amount” column add up to 4,600",
+  );
+  const person = userEvent.setup({ document: view.container.ownerDocument });
+  clipboard();
+  const [actions] = groups(view);
+  if (!actions) throw new Error("No actions under the answer");
+  await person.click(within(actions).getByRole("button", { name: "Copy" }));
+  expect(copied).toEqual([faux]);
+});

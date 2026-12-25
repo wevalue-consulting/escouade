@@ -365,6 +365,21 @@ dit son nom et son état, et annonce quand un collègue IA attend votre
 validation.
 « A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 
+### Vérifier un total
+
+**Disponible.** Un modèle peut se tromper en additionnant, même sous un tableau juste. Quand une réponse
+terminée porte un tableau, Escouade refait la somme de ses colonnes. Si le total écrit n'y correspond
+pas, une phrase le dit sous la réponse : « Total à vérifier : la réponse écrit 40 150 €, mais les
+lignes de la colonne « Montant demandé » font 38 050 €. » (#2220). Demandez alors au collègue IA de
+corriger, avant de recopier ou de déposer le tableau.
+
+Escouade lit la ligne **Total**, si elle est la dernière du tableau. Elle lit aussi un total en euros
+écrit dans une phrase, quand la réponse n'a qu'un tableau et qu'une colonne d'euros. **Aucune phrase ne
+veut pas dire que le total est juste** : elle se tait quand elle n'est pas sûre, par exemple avec des
+sous-totaux, des pourcentages, des moyennes, des lignes coupées ou des unités mêlées. Elle ne vérifie
+ni que les lignes sont complètes, ni les autres calculs, ni le texte d'une carte de validation. La
+phrase est de l'application : **Copier** ne la prend pas.
+
 ### Copier ou relancer une réponse
 
 **Disponible.** Sous chaque réponse terminée d'un collègue IA, un bouton **Copier** met la réponse

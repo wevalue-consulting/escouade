@@ -167,8 +167,8 @@ import {
   unfinishedOf,
   unofferedTool,
 } from "@/lib/plugins/tool-result";
-import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
 import { useResultVisibility } from "@/lib/product-telemetry";
+import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
 import {
   type Lectures,
   replyMarkdownComponents,
@@ -195,6 +195,7 @@ import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
+import { NoteTotal } from "./note-total";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import {
@@ -1322,6 +1323,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
               ))}
             </div>
           )}
+          {finished ? <NoteTotal text={copyText} /> : null}
           {finished ? (
             <AnswerActions
               justFinished={!finishedOnArrival}
