@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { recordingHasDestination } from "@/lib/recorder/destination";
 
 export const Route = createFileRoute("/_authed/settings/browsers")({
+  staticData: { titre: { ecran: () => t("Navigateurs", "Browsers") } },
   // The edition decides where the disclosure says a recording goes, so it is read before the page draws.
   beforeLoad: async ({ context }) => {
     // Escouade : connecter le Recorder sert à enregistrer, et un enregistrement n'a plus de destination.

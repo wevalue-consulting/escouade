@@ -6,6 +6,9 @@ import { t } from "@/lib/i18n";
 export const Route = createFileRoute(
   "/_authed/_app/bots/$agentId/responsibilities",
 )({
+  staticData: {
+    titre: { ecran: () => t("Objectifs", "Goals"), collegue: "agentId" },
+  },
   component: ResponsibilitiesPage,
 });
 

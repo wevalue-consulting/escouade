@@ -19,6 +19,9 @@ import { cn } from "@/lib/utils";
  * tile can hold.
  */
 export const Route = createFileRoute("/_authed/admin/components/")({
+  staticData: {
+    titre: { ecran: () => t("Composants d'interface", "UI components") },
+  },
   component: RouteComponent,
 });
 

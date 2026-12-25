@@ -32,6 +32,13 @@ import { t } from "@/lib/i18n";
 import { searchTextEntry } from "@/lib/search-text";
 
 export const Route = createFileRoute("/_authed/_app/bot")({
+  staticData: {
+    titre: {
+      ecran: () => t("Conversation", "Channel"),
+      collegue: "agent",
+      conversation: true,
+    },
+  },
   component: RouteComponent,
   /*
    * `?agent=` is read as text whatever the router parsed it into (`searchText`), because search

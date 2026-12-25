@@ -66,6 +66,7 @@ import { newId } from "../../../../lib/new-id";
 const AGENT_NOT_FOUND = "Couldn't find that Bot.";
 
 export const Route = createFileRoute("/_authed/_app/channel/new")({
+  staticData: { titre: { ecran: () => t("Nouveau message", "New message") } },
   /*
    * The pending recipient's id, read as text whatever the router parsed it into (`searchText`):
    * search values are JSON-parsed, so a Bot id made of digits would otherwise arrive as a number

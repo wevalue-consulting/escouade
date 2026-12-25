@@ -5,6 +5,7 @@ import { deploymentOffersMemory } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/capabilities/memory")({
+  staticData: { titre: { ecran: () => t("Mémoire", "Memory") } },
   // The personal edition has no memory (see `offersMemory`), so its Bots page is where this goes.
   // `/memory` and `/settings/memory` forward here and land there too.
   beforeLoad: async ({ context }) => {

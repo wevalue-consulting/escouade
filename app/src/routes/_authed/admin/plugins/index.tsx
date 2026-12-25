@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { McpAllowlistSection } from "@/components/admin/controls/mcp-allowlist-section";
 import { PluginsListPage } from "@/components/manage/plugins-list-page";
+import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/admin/plugins/")({
+  staticData: { titre: { ecran: () => t("Applications", "Plugins") } },
   component: AdminPluginsPage,
 });
 

@@ -4,6 +4,7 @@ import { PageShell } from "@/components/layout/page-shell";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/admin/approvals")({
+  staticData: { titre: { ecran: () => t("Validations", "Approvals") } },
   component: AdminApprovalsPage,
 });
 

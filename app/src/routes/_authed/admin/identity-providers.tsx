@@ -41,6 +41,9 @@ import { identityProviderListQueryOptions } from "@/lib/identity-providers/queri
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/identity-providers")({
+  staticData: {
+    titre: { ecran: () => t("Fournisseurs d'identité", "Identity providers") },
+  },
   component: IdentityProvidersPage,
 });
 

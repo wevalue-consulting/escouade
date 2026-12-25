@@ -59,6 +59,7 @@ import { t } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/settings/this-computer")({
+  staticData: { titre: { ecran: () => t("Cet ordinateur", "This computer") } },
   // Escouade : hors de l'application de bureau, la page n'a rien à montrer (le menu des réglages
   // ne la propose déjà pas). Une adresse tapée ou un ancien lien ramène aux réglages.
   beforeLoad: () => {

@@ -4,6 +4,9 @@ import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/activity")({
+  staticData: {
+    titre: { ecran: () => t("Activité", "Activity"), collegue: "agentId" },
+  },
   component: ActivityPage,
 });
 

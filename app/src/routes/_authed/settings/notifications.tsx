@@ -6,6 +6,7 @@ import { UpdateRoutingSection } from "@/components/settings/update-routing";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/settings/notifications")({
+  staticData: { titre: { ecran: () => t("Notifications", "Notifications") } },
   component: NotificationsPage,
 });
 

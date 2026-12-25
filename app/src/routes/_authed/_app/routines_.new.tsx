@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { NewRoutinePage } from "@/components/routines/new-routine-page";
+import { t } from "@/lib/i18n";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -9,6 +10,9 @@ import { searchTextEntry } from "@/lib/search-text";
  * conversation's message box, so the routine starts out for that Bot and posts where it was asked.
  */
 export const Route = createFileRoute("/_authed/_app/routines_/new")({
+  staticData: {
+    titre: { ecran: () => t("Nouvelle tâche programmée", "New routine") },
+  },
   validateSearch: (
     search: Record<string, unknown>,
   ): { agentId?: string; channelId?: string } => ({

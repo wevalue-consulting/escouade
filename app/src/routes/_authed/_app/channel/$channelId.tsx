@@ -53,6 +53,13 @@ const HEADING_ENTRANCE_OFFSET = `translateY(${ENTRANCE_RISE_PX}px)`;
 const SCREEN_PANEL_WIDTH = 360;
 
 export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
+  staticData: {
+    titre: {
+      ecran: () => t("Conversation", "Channel"),
+      collegue: "channelId",
+      conversation: true,
+    },
+  },
   validateSearch: chatSearchSchema,
   component: RouteComponent,
 });

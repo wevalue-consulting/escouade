@@ -62,6 +62,7 @@ import { settingsKeys } from "@/lib/settings/queries";
 const EXPLORE_SHOWN = 4;
 
 export const Route = createFileRoute("/_authed/_app/")({
+  staticData: { titre: { ecran: () => t("Accueil", "Home") } },
   /*
    * `ask`: words to start the box with, as a link hands them over (`/?ask=…`). Only put in the box: nothing is sent
    * until the person sends it.

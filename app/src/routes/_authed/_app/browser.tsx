@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { BrowserPage } from "@/components/browser/browser-page";
+import { t } from "@/lib/i18n";
 import { recordingHasDestination } from "@/lib/recorder/destination";
 
 /**
@@ -10,6 +11,9 @@ import { recordingHasDestination } from "@/lib/recorder/destination";
  * can run a browser for the person.
  */
 export const Route = createFileRoute("/_authed/_app/browser")({
+  staticData: {
+    titre: { ecran: () => t("Former un collègue IA", "Teach a Bot") },
+  },
   // Escouade : la page sert à enregistrer, et un enregistrement n'a plus de destination.
   beforeLoad: () => {
     if (!recordingHasDestination()) throw redirect({ to: "/" });

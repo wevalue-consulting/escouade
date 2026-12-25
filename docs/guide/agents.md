@@ -4919,6 +4919,22 @@ Après un choix dans le menu de votre compte, ou dans la barre de gauche d'une f
 focus va au titre du nouvel écran une fois le menu ou la barre refermés. Un menu qui reste ouvert
 garde le focus.
 
+## Le titre de l'onglet
+
+**Disponible.** L'onglet du navigateur porte le nom de l'écran, puis celui du produit : « Catalogue ·
+Escouade », « Tâches programmées · Escouade » (#1998). Vous distinguez plusieurs onglets ouverts, et
+un lecteur d'écran dit où vous êtes en arrivant sur l'un d'eux.
+
+- Une conversation porte le nom de son collègue IA : « Démarches · Escouade ». Les pages d'un
+  collègue IA le nomment aussi : « Mémoire · Démarches · Escouade ».
+- Une conversation de groupe s'intitule « Groupe · Escouade », sans le nom du groupe.
+- Une adresse inconnue s'intitule « Page introuvable · Escouade ».
+
+Le titre ne dit jamais le sujet, vos messages, ce que vous cherchez, ni le nom d'une personne. C'est
+voulu : il reste dans l'historique du navigateur après votre déconnexion, et se voit pendant un partage
+d'écran. Deux sujets ouverts avec le même collègue IA ont donc le même titre. Le nom d'un collègue IA,
+lui, s'y lit : n'y mettez pas le nom d'une personne ni celui d'un dossier.
+
 ## Mouvement
 
 **Disponible.** Les mouvements d'Escouade sont courts et calmes (#536).

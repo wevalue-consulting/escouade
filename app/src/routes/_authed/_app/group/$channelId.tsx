@@ -12,6 +12,7 @@ import { t } from "@/lib/i18n";
 
 /** A conversation with several Bots. The channel is an ordinary channel with more than one Bot. */
 export const Route = createFileRoute("/_authed/_app/group/$channelId")({
+  staticData: { titre: { ecran: () => t("Groupe", "Group") } },
   component: RouteComponent,
 });
 

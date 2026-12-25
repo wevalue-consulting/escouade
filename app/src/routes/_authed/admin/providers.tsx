@@ -13,6 +13,7 @@ import { t } from "@/lib/i18n";
 import { availableModelsQueryOptions } from "@/lib/models/queries";
 
 export const Route = createFileRoute("/_authed/admin/providers")({
+  staticData: { titre: { ecran: () => t("Fournisseurs", "Providers") } },
   component: ProvidersPage,
 });
 

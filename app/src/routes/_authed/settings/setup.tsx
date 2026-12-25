@@ -15,6 +15,7 @@ import { mayOpenSetup } from "@/lib/setup/queries";
  * General: they can't change any of it, and their admin sets it up.
  */
 export const Route = createFileRoute("/_authed/settings/setup")({
+  staticData: { titre: { ecran: () => t("Configuration", "Setup") } },
   beforeLoad: async ({ context }) => {
     const [user, capabilities] = await Promise.all([
       context.queryClient.ensureQueryData(currentUserQueryOptions()),

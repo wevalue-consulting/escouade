@@ -18,6 +18,7 @@ import { t } from "@/lib/i18n";
 import { setupChecklistQueryOptions } from "@/lib/setup/queries";
 
 export const Route = createFileRoute("/_authed/decouvrir")({
+  staticData: { titre: { ecran: () => t("Découvrir", "Discover") } },
   component: RouteComponent,
 });
 

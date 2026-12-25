@@ -9,6 +9,7 @@ import { t } from "@/lib/i18n";
 
 /** `bot` narrows the trail to one Bot, which is how a Bot's own Activity page links here. */
 export const Route = createFileRoute("/_authed/settings/_personal/activity")({
+  staticData: { titre: { ecran: () => t("Activité", "Activity") } },
   validateSearch: z.object({ bot: z.string().optional() }),
   component: ActivityPage,
 });

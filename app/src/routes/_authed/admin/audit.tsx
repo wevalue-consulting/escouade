@@ -7,12 +7,14 @@ import { z } from "zod";
 import { RecordingSection } from "@/components/admin/controls/recording-section";
 import { RegistreSection } from "@/components/admin/controls/registre-section";
 import { AuditPage } from "@/components/manage/audit-page";
+import { t } from "@/lib/i18n";
 
 /**
  * Read surface for policy, computer, component, MCP, and credential audit events. `bot` narrows it
  * to one Bot, which is how a Bot's own Activity page links here.
  */
 export const Route = createFileRoute("/_authed/admin/audit")({
+  staticData: { titre: { ecran: () => t("Registre", "Audit") } },
   // `chaine` : tout ce qu'une demande a déclenché (#83), comme « Suivre cette demande » le pose.
   validateSearch: z.object({
     bot: z.string().optional(),

@@ -44,6 +44,15 @@ import {
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/approvals_/guidance")({
+  staticData: {
+    titre: {
+      ecran: () =>
+        t(
+          "Consignes pour la relecture automatique",
+          "Guidance for auto-review",
+        ),
+    },
+  },
   component: ReviewerGuidancePage,
 });
 

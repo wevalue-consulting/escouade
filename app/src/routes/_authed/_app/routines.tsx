@@ -17,6 +17,7 @@ import { t } from "@/lib/i18n";
  * routine stays conversational: this page has no edit form.
  */
 export const Route = createFileRoute("/_authed/_app/routines")({
+  staticData: { titre: { ecran: () => t("Tâches programmées", "Routines") } },
   component: RoutinesPage,
 });
 

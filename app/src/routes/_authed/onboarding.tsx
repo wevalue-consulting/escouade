@@ -63,6 +63,7 @@ function stepForNumber(step: number | undefined): StepId | null {
 type OnboardingEntry = { onboardingFrom?: unknown };
 
 export const Route = createFileRoute("/_authed/onboarding")({
+  staticData: { titre: { ecran: () => t("Bienvenue", "Welcome") } },
   /*
    * WHERE SOMEBODY IS LIVES IN THE ADDRESS. `?step=<id>` is the step on screen, so a reload stays
    * on it, and browser Back and Forward walk the steps. Anything else is ignored.

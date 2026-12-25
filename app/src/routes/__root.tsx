@@ -1,6 +1,7 @@
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { PageIntrouvable } from "@/components/layout/page-introuvable";
+import { ScreenTitle } from "@/components/layout/screen-title";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -122,6 +123,8 @@ function RootComponent() {
   useDesktopOpenRequests();
   return (
     <div className="min-h-dvh w-full antialiased">
+      {/* Escouade (#1998) : le titre du document suit l'écran. */}
+      <ScreenTitle />
       <ThemeProvider>
         <TooltipProvider>
           <Outlet />

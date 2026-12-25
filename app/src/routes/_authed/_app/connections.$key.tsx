@@ -122,6 +122,7 @@ export function landedActionNotice(action: string): string {
  * before there is anything to put in it.
  */
 export const Route = createFileRoute("/_authed/_app/connections/$key")({
+  staticData: { titre: { ecran: () => t("Application", "App") } },
   component: RouteComponent,
   /*
    * `?linked=` is how the GitHub account-link callback reports back to GitHub's page: `github` on

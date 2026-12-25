@@ -58,6 +58,7 @@ import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 
 export const Route = createFileRoute("/_authed/admin/boundaries_/new")({
+  staticData: { titre: { ecran: () => t("Ajouter une règle", "Add rule") } },
   component: NewRulePage,
 });
 

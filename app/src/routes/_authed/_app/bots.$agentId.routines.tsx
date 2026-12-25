@@ -5,6 +5,12 @@ import { RoutinesList } from "@/components/routines/routines-list";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/routines")({
+  staticData: {
+    titre: {
+      ecran: () => t("Tâches programmées", "Routines"),
+      collegue: "agentId",
+    },
+  },
   component: RoutinesPage,
 });
 

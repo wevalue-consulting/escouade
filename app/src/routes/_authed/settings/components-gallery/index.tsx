@@ -29,6 +29,9 @@ import { PRODUCT } from "@/lib/product-name";
  * published, so it keeps those.
  */
 export const Route = createFileRoute("/_authed/settings/components-gallery/")({
+  staticData: {
+    titre: { ecran: () => t("Galerie de composants", "Components gallery") },
+  },
   component: RouteComponent,
 });
 

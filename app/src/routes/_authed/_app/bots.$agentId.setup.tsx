@@ -4,6 +4,9 @@ import { SetupSections } from "@/components/bot-profile/setup";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/setup")({
+  staticData: {
+    titre: { ecran: () => t("Configuration", "Setup"), collegue: "agentId" },
+  },
   component: SetupPage,
 });
 

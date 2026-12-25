@@ -16,6 +16,7 @@ import {
  * nothing typed here is ever part of one.
  */
 export const Route = createFileRoute("/_authed/sign-in/$requestId")({
+  staticData: { titre: { ecran: () => t("Se connecter", "Sign in") } },
   component: SignInPage,
 });
 

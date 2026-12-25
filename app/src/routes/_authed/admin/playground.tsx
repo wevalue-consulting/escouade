@@ -33,6 +33,7 @@ import {
  * and used by conversations only after publishing.
  */
 export const Route = createFileRoute("/_authed/admin/playground")({
+  staticData: { titre: { ecran: () => t("Banc d'essai", "Playground") } },
   component: PlaygroundPage,
 });
 

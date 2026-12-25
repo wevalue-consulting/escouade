@@ -20,6 +20,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authed/_app/start/$startId")({
+  staticData: { titre: { ecran: () => t("Conversation", "Channel") } },
   component: RouteComponent,
 });
 
