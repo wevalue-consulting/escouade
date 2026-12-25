@@ -148,6 +148,8 @@ test("a bar whose figure does not fit writes it compactly, and keeps the exact v
     });
     return () => {
       if (real) Object.defineProperty(HTMLElement.prototype, property, real);
+      // Sans propriété à elle (elle est sur `Element`), la fausse resterait pour les fichiers suivants (#2193).
+      else Reflect.deleteProperty(HTMLElement.prototype, property);
     };
   };
   // Forty pixels of figure in a twenty-pixel bar.
