@@ -204,7 +204,13 @@ export function DecisionCard({
         Math.abs(maintenant - derniereFrappe.current) >= CALME_AVANT_TOUCHES_MS;
       derniereFrappe.current = maintenant;
       if (event.key === "Enter") return;
-      if (event.key === "Tab" || event.key.startsWith("Arrow")) {
+      // Le numéro tenu un peu longtemps se répète : c'est encore lui.
+      if (event.repeat && enAttente.current && /^[0-9]$/.test(event.key))
+        return;
+      if (
+        (event.key === "Tab" || event.key.startsWith("Arrow")) &&
+        card.current?.contains(document.activeElement)
+      ) {
         // La personne se déplace dans la carte : la suite est à elle.
         enAttente.current = false;
         amenee.current = false;
@@ -216,9 +222,8 @@ export function DecisionCard({
         localChoice.current = undefined;
         setPicked(undefined);
       }
-      // L'espace d'une phrase cocherait la réponse qui a reçu le focus.
-      if (event.key === " " && amenee.current && !calme.current)
-        event.preventDefault();
+      // L'espace d'une phrase cocherait la réponse qui a reçu le focus, même après une pause.
+      if (event.key === " " && amenee.current) event.preventDefault();
     };
     const parLaPersonne = (event: Event) => {
       if (
@@ -326,9 +331,11 @@ export function DecisionCard({
   const pickFromPage = (digit: string, fromDocument = false) => {
     pickByNumber(digit, fromDocument);
     const value = values[Number(digit) - 1];
-    // Une réponse libre se tape à la suite, dans son champ.
+    // Une réponse libre se tape à la suite, dans son champ : ses touches sont celles d'un texte.
     enAttente.current = value !== undefined && value !== OTHER;
-    amenee.current = card.current?.contains(document.activeElement) ?? false;
+    amenee.current =
+      value !== OTHER &&
+      (card.current?.contains(document.activeElement) ?? false);
   };
 
   // Les détails et les radios d'une validation gardent leurs propres touches,

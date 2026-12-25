@@ -232,13 +232,21 @@ for (const endroit of ENDROITS) {
     }
   });
 
-  test(`${endroit} : une pause avant Entrée ne rattrape pas une phrase`, async () => {
-    const { envois } = depuis();
-    const clavier = userEvent.setup({ document });
-    await clavier.keyboard("10 euros");
-    attendre(CALME_AVANT_TOUCHES_MS);
-    await clavier.keyboard("{Enter}");
-    expect(envois).toEqual([]);
+  test(`${endroit} : une pause ne rattrape pas une phrase`, async () => {
+    for (const [avant, apres] of [
+      ["10 euros", "{Enter}"],
+      ["10", " euros{Enter}"],
+      ["1a", " {Enter}"],
+      ["1", "0 {Enter}"],
+    ] as const) {
+      const { envois } = depuis();
+      const clavier = userEvent.setup({ document });
+      await clavier.keyboard(avant);
+      attendre(CALME_AVANT_TOUCHES_MS);
+      await clavier.keyboard(apres);
+      expect([avant, apres, envois]).toEqual([avant, apres, []]);
+      cleanup();
+    }
   });
 
   test(`${endroit} : après une frappe annulée et une pause, le numéro puis Entrée répondent`, async () => {
@@ -276,6 +284,111 @@ for (const endroit of ENDROITS) {
     }
   });
 }
+
+/** Un tirage qui se rejoue : la même graine donne les mêmes suites. */
+function tirage(graine: number) {
+  let etat = graine;
+  return (borne: number) => {
+    etat = (etat * 1103515245 + 12345) % 2147483648;
+    return Math.floor((etat / 2147483648) * borne);
+  };
+}
+
+for (const endroit of ENDROITS)
+  test(`${endroit} : 400 suites au hasard, et seule « calme, numéro, Entrée » répond`, async () => {
+    const PAUSE = "pause";
+    const touches = [
+      ...["1", "1", "1", "2", "2", "0", "7", "a", " ", " ", "{Backspace}"],
+      ...["{Enter}", "{Enter}", "{Enter}", "{Enter}"],
+      ...[PAUSE, PAUSE, PAUSE, PAUSE, PAUSE, PAUSE],
+      // Depuis le fil, une flèche ou Tab amènent la personne sur la carte : c'est un autre essai.
+      ...(endroit === "page" ? ["{ArrowDown}", "{ArrowUp}"] : []),
+    ];
+    const auHasard = tirage(2191);
+    let reponses = 0;
+    for (let essai = 0; essai < 400; essai++) {
+      // Une fois sur trois, un début de vraie réponse : le hasard seul en donnerait trop peu.
+      const suite = Array.from({ length: 1 + auHasard(5) }, () =>
+        auHasard(3) === 0
+          ? [PAUSE, String(1 + auHasard(2))]
+          : [touches[auHasard(touches.length)] ?? PAUSE],
+      ).flat();
+      // La règle, écrite sans la carte.
+      const attendu: string[] = [];
+      let calme = false;
+      let numero: string | undefined;
+      for (const touche of suite) {
+        if (touche === PAUSE) calme = true;
+        else if (touche === "{Enter}") {
+          if (numero) attendu.push(numero === "1" ? "allow" : "deny");
+          if (attendu.length > 0) break;
+          calme = false;
+        } else {
+          numero = calme && /^[12]$/.test(touche) ? touche : undefined;
+          calme = false;
+        }
+      }
+
+      const { envois, vue } = dessiner(undefined, 1, endroit === "fil");
+      if (endroit === "fil")
+        act(() =>
+          vue.container
+            .querySelector<HTMLElement>(
+              '[data-slot="message-scroller-viewport"]',
+            )
+            ?.focus(),
+        );
+      const clavier = userEvent.setup({ document, delay: null });
+      for (const touche of suite) {
+        if (touche === PAUSE) attendre(CALME_AVANT_TOUCHES_MS);
+        else await clavier.keyboard(touche);
+        if (envois.length > 0) break;
+      }
+      expect([suite.join(" "), envois]).toEqual([suite.join(" "), attendu]);
+      reponses += attendu.length;
+      cleanup();
+    }
+    // Le tirage contient de vraies réponses, pas seulement des refus.
+    expect(reponses).toBeGreaterThan(20);
+  }, 30_000);
+
+for (const endroit of ENDROITS)
+  test(`${endroit} : un numéro tenu un peu longtemps répond quand même`, async () => {
+    const { envois } = dessiner(undefined, 1, endroit === "fil");
+    if (endroit === "fil")
+      act(() =>
+        document
+          .querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')
+          ?.focus(),
+      );
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await userEvent.setup({ document }).keyboard("{2>4/}{Enter}");
+    expect(envois).toEqual(["deny"]);
+  });
+
+for (const endroit of ENDROITS)
+  test(`${endroit} : une réponse libre garde ses espaces`, async () => {
+    const textes: string[] = [];
+    render(
+      <div data-slot="message-scroller-viewport" tabIndex={-1}>
+        <DecisionCard
+          onSubmit={(_valeur, texte) => textes.push(texte)}
+          options={REPONSES}
+          other={{ placeholder: "Autre réponse…" }}
+          title="Quelle réponse ?"
+        />
+      </div>,
+    );
+    if (endroit === "fil")
+      act(() =>
+        document
+          .querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')
+          ?.focus(),
+      );
+    attendre(CALME_AVANT_TOUCHES_MS);
+    await userEvent.setup({ document }).keyboard("3ma belle phrase{Enter}");
+    expect(textes).toEqual(["ma belle phrase"]);
+  });
 
 test("fil : après le numéro, Tab ou un clic rendent la carte à la personne, sans attente", async () => {
   for (const geste of ["{Tab}", "clic"] as const) {
