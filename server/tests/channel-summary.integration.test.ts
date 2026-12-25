@@ -388,29 +388,29 @@ describe("#1269, titres et droits du propriétaire du fil", () => {
     [
       "Transcription de la réunion.srt",
       "# Compte rendu de la réunion\n\n## Décisions",
-      "Compte rendu demandé le 1er janvier 2027",
+      "Compte rendu demandé le 1er janvier 2027, 0 h 30",
     ],
     [
       "Nouvel enregistrement 12.srt",
       "# Projet de compte rendu",
-      "Compte rendu demandé le 1er janvier 2027",
+      "Compte rendu demandé le 1er janvier 2027, 0 h 30",
     ],
     [
       "3f2a9c1e-7b54-4d08-9e6f-5c1d2ab3e471.vtt",
       "# Diffusion du compte rendu",
-      "Compte rendu demandé le 1er janvier 2027",
+      "Compte rendu demandé le 1er janvier 2027, 0 h 30",
     ],
     [
       "sans titre.srt",
       "## Durée : 45 minutes",
-      "Compte rendu demandé le 1er janvier 2027",
+      "Compte rendu demandé le 1er janvier 2027, 0 h 30",
     ],
     [
       "export 2026-02-31.vtt",
       "## Décisions du comité Littoral",
-      "Compte rendu demandé le 1er janvier 2027",
+      "Compte rendu demandé le 1er janvier 2027, 0 h 30",
     ],
-    ["—.vtt", "Rien.", "Compte rendu demandé le 1er janvier 2027"],
+    ["—.vtt", "Rien.", "Compte rendu demandé le 1er janvier 2027, 0 h 30"],
   ] as const)
     test(`le sujet d'un compte rendu, ${filename} : ${attendu}`, async () => {
       const channel = await createUsedChannel(await createUser());

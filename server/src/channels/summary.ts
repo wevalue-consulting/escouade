@@ -514,13 +514,23 @@ const JOUR = new Intl.DateTimeFormat("fr-FR", {
   timeZone: "Europe/Paris",
 });
 const enLettres = (date: Date) => JOUR.format(date).replace(/^1 /, "1er ");
+const HEURE = new Intl.DateTimeFormat("fr-FR", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Europe/Paris",
+});
+/** « 14 h 10 », à Paris : deux comptes rendus demandés le même jour gardent deux titres. */
+const heureEnLettres = (date: Date) =>
+  HEURE.format(date)
+    .replace(/^0(?=\d)/, "")
+    .replace(":", " h ");
 
 /**
  * Escouade (#2215) : le titre d'un sujet ouvert par « Préparer le compte rendu ». La demande de ce
  * bouton est toujours la même : le modèle, qui ne lit qu'elle, nommait toutes les réunions pareil. Le
  * nom du fichier joint les distingue, et la personne le cherche. S'il ne dit rien, le premier titre du
- * compte rendu ; puis le jour écrit dans le nom du fichier ; à défaut, le jour de la demande, dit comme
- * tel, car la réunion a pu avoir lieu avant. Lus ici seulement : rien de plus ne part chez le
+ * compte rendu ; puis le jour écrit dans le nom du fichier ; à défaut, le jour et l'heure de la demande, dits
+ * comme tels, car la réunion a pu avoir lieu avant. Lus ici seulement : rien de plus ne part chez le
  * fournisseur, et aucun appel n'est fait.
  */
 function titreDuCompteRendu(
@@ -548,7 +558,7 @@ function titreDuCompteRendu(
   const jour = jourDuNom(nom);
   return jour
     ? `Compte rendu du ${enLettres(jour)}`
-    : `Compte rendu demandé le ${enLettres(ouvertLe)}`;
+    : `Compte rendu demandé le ${enLettres(ouvertLe)}, ${heureEnLettres(ouvertLe)}`;
 }
 
 /** #1554 : le nom du collègue IA, quand sa mention précède la demande du bouton (`@Nom Prépare…`). */
