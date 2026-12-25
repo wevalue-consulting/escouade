@@ -1957,7 +1957,11 @@ describe("ce qui attendait la carte répondue en premier", () => {
 
   test("le modèle en panne : l'avis nomme l'action au résultat inconnu, pas la dernière carte", async () => {
     const s = await deuxCartes();
+    const dansLeFil: string[] = [];
     const tick = serveur("panne-a-verifier", {
+      recordDeadlineLine: async ({ text }) => {
+        dansLeFil.push(text);
+      },
       approvalContinuationRunner: async () => {
         throw new Error(DIFFICULTES);
       },
@@ -1986,40 +1990,117 @@ describe("ce qui attendait la carte répondue en premier", () => {
         .where(eq(workItems.key, s.carole.id));
       await tick();
     }
+    expect(dansLeFil).toHaveLength(1);
+    expect(dansLeFil[0]).toContain(
+      "Une des actions que vous avez autorisées est faite : ne la redemandez pas. Peut-être faite, à vérifier avant de la redemander : déposer un fichier dans Fichiers, « copie-3.md ». La suite",
+    );
+    // Slack, un téléphone et l'aperçu : le nom du document n'y va pas.
     expect(reponses).toHaveLength(1);
     expect(reponses[0]).toContain(
-      "L'action que vous avez autorisée est faite : ne la redemandez pas. Peut-être faite, à vérifier avant de la redemander : déposer un fichier dans Fichiers, « copie-3.md ». La suite",
+      "à vérifier avant de la redemander : 1 action, nommée dans la conversation. La suite",
     );
+    expect(reponses[0]).not.toContain("copie-3");
   }, 30_000);
 
-  test("le modèle en panne : une action que le serveur a refusé de faire est dite « pas faite », pas à vérifier", async () => {
-    const s = await deuxCartes();
-    const tick = serveur("panne-pas-faite", {
+  /** Une boucle des reprises dont le modèle ne répond plus, et ce qu'elle écrit dans le fil. */
+  function reprisesEnPanne(s: Awaited<ReturnType<typeof deuxCartes>>) {
+    const dansLeFil: string[] = [];
+    const tick = serveur("panne-bilan", {
       approvalContinuationRunner: async () => {
         throw new Error(DIFFICULTES);
       },
+      recordDeadlineLine: async ({ text }) => {
+        dansLeFil.push(text);
+      },
       sourceForCoordinationRun: async () => ({ channelId: s.own.id }) as never,
     });
-    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
-    await toutReprendre(tick);
-    // L'accès du collègue IA est retiré avant la seconde réponse.
-    await database
-      .delete(pluginGrants)
-      .where(eq(pluginGrants.agentId, s.botId));
-    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
-    for (let essai = 0; essai < DEFAULT_MAX_ATTEMPTS; essai += 1) {
-      await database
-        .update(workItems)
-        .set({ runAt: new Date("1980-01-01T00:00:00Z") })
-        .where(eq(workItems.key, s.carole.id));
-      await tick();
-    }
+    return {
+      dansLeFil,
+      tick,
+      cinqEssais: async (carte: string) => {
+        for (let essai = 0; essai < DEFAULT_MAX_ATTEMPTS; essai += 1) {
+          await database
+            .update(workItems)
+            .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+            .where(eq(workItems.key, carte));
+          await tick();
+        }
+      },
+    };
+  }
+
+  test.each([
+    {
+      cas: "un accès retiré avant l'envoi",
+      retirer: (s: Awaited<ReturnType<typeof deuxCartes>>) =>
+        database.delete(pluginGrants).where(eq(pluginGrants.agentId, s.botId)),
+    },
+    {
+      // L'accord a servi, et le reçu dit que rien n'est parti.
+      cas: "un mot de passe de messagerie retiré",
+      retirer: (s: Awaited<ReturnType<typeof deuxCartes>>) =>
+        database
+          .delete(credentials)
+          .where(
+            and(
+              eq(credentials.provider, COFFRE_MESSAGERIE.provider),
+              eq(credentials.keyId, s.owner.id),
+            ),
+          ),
+    },
+  ])(
+    "le modèle en panne, $cas : le courriel non envoyé est dit « pas faite », pas à vérifier",
+    async ({ retirer }) => {
+      const s = await deuxCartes();
+      const { tick, dansLeFil, cinqEssais } = reprisesEnPanne(s);
+      await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+      await toutReprendre(tick);
+      await retirer(s);
+      await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+      await cinqEssais(s.carole.id);
+      expect(envoyes()).toEqual(a("bob"));
+      expect(dansLeFil).toHaveLength(1);
+      expect(dansLeFil[0]).toContain(
+        "Une des actions que vous avez autorisées est faite : ne la redemandez pas. Pas faite, malgré votre accord : ",
+      );
+      expect(dansLeFil[0]).not.toContain("à vérifier");
+    },
+    30_000,
+  );
+
+  test("le modèle en panne : une action refusée, puis redemandée et faite, n'est plus dite « pas faite »", async () => {
+    const s = await seed();
+    ecrireA("bob");
+    await demander(s, "Écris à Bob.");
+    const bob = await carteDe(s.owner.id, "bob");
+    // Même demande, plus tôt : son accord n'a jamais servi.
+    const [premiere] = await database
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.id, bob.id));
+    if (!premiere) throw new Error("La carte a disparu.");
+    const refus = "Not done: the target has changed.";
+    await database.insert(approvalRequests).values({
+      ...premiere,
+      id: randomUUID(),
+      toolCallId: "plus-tot",
+      status: "completed",
+      decision: "allow_once",
+      result: { content: refus, error: refus },
+      createdAt: new Date(premiere.createdAt.getTime() - 60_000),
+    });
+    const { dansLeFil, cinqEssais } = reprisesEnPanne({
+      ...s,
+      bob,
+      carole: bob,
+    });
+    await approvalService.decide(s.owner.id, bob.id, "allow_once");
+    await cinqEssais(bob.id);
     expect(envoyes()).toEqual(a("bob"));
-    expect(reponses).toHaveLength(1);
-    expect(reponses[0]).toContain(
-      "est faite : ne la redemandez pas. Pas faite, malgré votre accord : ",
+    expect(dansLeFil).toHaveLength(1);
+    expect(dansLeFil[0]).toContain(
+      "L'action que vous avez autorisée est faite : ne la redemandez pas. La suite",
     );
-    expect(reponses[0]).not.toContain("à vérifier");
   }, 30_000);
 
   const conversationsDeGroupe = (

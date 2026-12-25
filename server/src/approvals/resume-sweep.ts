@@ -64,6 +64,7 @@ import { CONNECTOR_ERROR_PREFIX } from "./outside-content";
 import type { ApprovalResumeDependencies, ApprovalService } from "./service";
 import { ApprovalNotFoundError, type ApprovalRecord } from "./types";
 import { aPuAgir } from "./un-seul-tour";
+import { reviewedMail } from "./mail";
 
 /**
  * Escouade (#375) : combien de reprises sans demande un même passage clôt au plus. Une telle reprise
@@ -182,20 +183,25 @@ const NOMMEES_AU_PLUS = 3;
  * reprend. `faites` : les actions autorisées pour cette demande, faites à coup sûr (`actionFaite`).
  * `aVerifier` : le nom de celles qui ont pu partir sans que rien ne le dise. `nonFaites` : celles qui ne
  * sont pas parties, un accès retiré entre-temps par exemple. Le tour repris, lui, a pu agir avant la
- * panne, même après un refus : la phrase le dit toujours.
+ * panne, même après un refus : la phrase le dit toujours. `sansNoms` : hors de la conversation (l'aperçu,
+ * Slack, un téléphone), le nom d'un document ne sort pas.
  */
 export function phraseDePanne({
   panne,
   faites,
   aVerifier,
   nonFaites,
+  sansNoms = false,
 }: {
   panne: string;
   faites: number;
   aVerifier: readonly string[];
   nonFaites: readonly string[];
+  sansNoms?: boolean;
 }): string {
   const liste = (debut: string, noms: readonly string[]) => {
+    if (sansNoms && noms.length)
+      return `${debut} : ${noms.length} action${noms.length > 1 ? "s, nommées" : ", nommée"} dans la conversation.`;
     const autres = noms.length - NOMMEES_AU_PLUS;
     return noms.length
       ? `${debut} : ${noms.slice(0, NOMMEES_AU_PLUS).join(" ; ")}${autres > 0 ? ` ; et ${autres} de plus` : ""}.`
@@ -208,7 +214,9 @@ export function phraseDePanne({
     faites > 1
       ? `Les ${faites} actions que vous avez autorisées pour cette demande sont faites : ne les redemandez pas.`
       : faites === 1
-        ? "L'action que vous avez autorisée est faite : ne la redemandez pas."
+        ? aVerifier.length + nonFaites.length > 0
+          ? "Une des actions que vous avez autorisées est faite : ne la redemandez pas."
+          : "L'action que vous avez autorisée est faite : ne la redemandez pas."
         : "",
     liste("Peut-être faite, à vérifier avant de la redemander", aVerifier),
     liste("Pas faite, malgré votre accord", nonFaites),
@@ -343,6 +351,25 @@ export function actionFaite(
     (result?.mail === undefined || result.mail.outcome === "accepted") &&
     (result?.gristUpdate === undefined || result.gristUpdate === "confirmed") &&
     (result?.gristAdd === undefined || result.gristAdd === "confirmed")
+  );
+}
+
+/**
+ * Escouade (#2181) : rien n'est parti, à coup sûr. L'accord n'a jamais servi, ou le reçu le prouve :
+ * courriel non transmis ou refusé pour tous (comme `envoiFait`), écriture Grist arrêtée avant de partir.
+ */
+function actionPasFaite(request: ApprovalRecord): boolean {
+  const { result, action } = request;
+  const courriel = result?.mail
+    ? reviewedMail(request, action.args)?.outcome
+    : undefined;
+  return (
+    etatDeLAction(request) === "pas-faite" ||
+    courriel === "not_sent" ||
+    courriel === "rejected" ||
+    (result?.gristUpdate !== undefined &&
+      ["blocked", "conflict", "unmatched"].includes(result.gristUpdate)) ||
+    result?.gristAdd === "blocked"
   );
 }
 
@@ -687,13 +714,17 @@ export function createApprovalResumeTick(deps: {
         aPuAgir(demande) &&
         !actionFaite(demande),
     );
-    const partie = (demande: ApprovalRecord) =>
-      etatDeLAction(demande) !== "pas-faite";
+    // Redemandée à l'identique depuis : c'est la dernière demande qui dit ce qu'elle est devenue.
+    const redemandee = ({ id, actionDigest }: (typeof demandes)[number]) =>
+      demandes.findLast((autre) => autre.actionDigest === actionDigest)?.id !==
+      id;
     return {
       faites: demandes.filter(actionFaite).length,
-      aVerifier: enSuspens.filter(partie).map(actionNommee),
+      aVerifier: enSuspens
+        .filter((demande) => !actionPasFaite(demande))
+        .map(actionNommee),
       nonFaites: enSuspens
-        .filter((demande) => !partie(demande))
+        .filter((demande) => actionPasFaite(demande) && !redemandee(demande))
         .map(actionNommee),
     };
   };
@@ -1010,7 +1041,10 @@ export function createApprovalResumeTick(deps: {
           : ":panne-close";
       const line = {
         id: `approval:${approvalId}${fin}`,
-        text: panne && bilan ? phraseDePanne({ panne, ...bilan }) : dits.line,
+        text:
+          panne && bilan
+            ? phraseDePanne({ panne, ...bilan, sansNoms: true })
+            : dits.line,
       };
       /*
        * Escouade (#2160) : l'avis est aussi dans le fil, où la personne revient. Un groupe a déjà sa
@@ -1024,7 +1058,10 @@ export function createApprovalResumeTick(deps: {
             threadId,
             agentId: request.action.botId,
             id: line.id,
-            text: `${line.text}${bilan ? "" : actionAVerifier(request)}`,
+            text:
+              panne && bilan
+                ? phraseDePanne({ panne, ...bilan })
+                : `${line.text}${actionAVerifier(request)}`,
           })
           .catch((error: unknown) =>
             console.error(

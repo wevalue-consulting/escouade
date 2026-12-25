@@ -2319,7 +2319,8 @@ conversation : la cause, combien des actions que vous avez autorisées pour cett
 celles à vérifier ou qui n'ont pas été faites. Choisissez **Continuer** quand le modèle répond de nouveau : il reprend sa liste. Une
 tâche programmée finit alors en échec, avec la cause dans son historique (#2181). Il n'y a pas de bouton
 quand le modèle refuserait encore cette conversation, trop longue ou trop volumineuse par exemple :
-ouvrez-en une autre et dites-y ce qui reste à faire.
+ouvrez-en une autre et dites-y ce qui reste à faire. L'aperçu et les notifications ne nomment
+pas ces actions, seule la conversation le fait.
 
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
