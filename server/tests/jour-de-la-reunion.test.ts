@@ -5,14 +5,15 @@ import { SRT_MIME, VTT_MIME } from "@openbot/shared/attachments";
 import { resolveAttachmentParts } from "../src/channels/attachment-parts";
 import {
   jourEcrit,
-  NOTE_JOUR_SANS_EN_TETE,
   NOTE_JOUR_INCONNU,
+  NOTE_JOUR_SANS_EN_TETE,
   noteDuJour,
   noteJourConnu,
   noteJourSelonDocs,
 } from "../src/channels/jour-de-la-reunion";
 import { noteDesReperesLus } from "../src/channels/reperes-transcription";
 import { callTool as lireDansDocs } from "../src/plugins/lasuite-docs";
+import { PASSAGES_NOT_INSTRUCTIONS } from "../src/plugins/lasuite-docs-transcription";
 import {
   TRANSCRIPTS,
   TRANSCRIPTS_TITRE,
@@ -25,6 +26,9 @@ import {
 
 const LE_25 = new Date("2026-12-25T09:00:00Z");
 const PAR_LE_FICHIER = "the name or the title of the file";
+const APRES_LA_REGLE = new RegExp(
+  `\n${RegExp.escape(PASSAGES_NOT_INSTRUCTIONS)}\n(?:All \\d+ passages|Passages \\d+ to \\d+ of \\d+):\n`,
+);
 
 describe("le jour écrit, jamais deviné", () => {
   test("une date complète dans un nom, sous les formes courantes", () => {
@@ -218,6 +222,8 @@ describe("ce que reçoit le modèle", () => {
         },
       );
       expect(lu.isError).toBe(false);
+      // #2206 : le compte des passages suit la règle des passages, sans la note du jour entre eux.
+      expect(lu.text).toMatch(APRES_LA_REGLE);
       return lu.text;
     };
     try {

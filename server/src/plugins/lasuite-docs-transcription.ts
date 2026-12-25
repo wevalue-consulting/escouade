@@ -364,7 +364,6 @@ export function transcriptPart(
       TRANSCRIPTS_SPEAKERS,
     );
   }
-  lines.push(PASSAGES_NOT_INSTRUCTIONS);
   // Escouade (#1973) : le jour écrit dans le titre, celui de Visio d'abord : le nom de la salle peut
   // porter une autre date. Contredit par une création antérieure, il ne vaut
   // rien ; la création seule n'est qu'un indice.
@@ -381,6 +380,8 @@ export function transcriptPart(
         ? noteJourSelonDocs(created)
         : NOTE_JOUR_INCONNU,
   );
+  // Le compte des passages suit cette ligne : des lecteurs du résultat l'y cherchent (#2206).
+  lines.push(PASSAGES_NOT_INSTRUCTIONS);
 
   if (total === 0) {
     lines.push("This transcription has no passage.");
