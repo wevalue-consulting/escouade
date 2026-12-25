@@ -338,17 +338,21 @@ export function phraseDesDestinataires(
   const phrases: string[] = [];
   // Une phrase par demandeur, parmi tous les courriels lus : chacune le nomme avec ses adresses.
   const demandes = new Map<string, string[]>();
+  const plusieurs = new Set<string>();
   for (const { adresse, origine, expediteurs } of origines) {
     if (origine !== "reponse") continue;
     const par = nommerExpediteurs(expediteurs ?? []);
+    if ((expediteurs?.length ?? 0) > 1) plusieurs.add(par);
     demandes.set(par, [...(demandes.get(par) ?? []), adresse]);
   }
-  for (const [par, adresses] of demandes)
+  for (const [par, adresses] of demandes) {
+    const leur = plusieurs.has(par) ? "des leurs" : "de la sienne";
     phrases.push(
       adresses.length === 1
-        ? `Adresse de réponse indiquée par ${par}, différente de la sienne, que vous n'avez pas écrite : ${adresses[0]}. Vérifiez-la avant d'autoriser.`
-        : `Adresses de réponse indiquées par ${par}, différentes de la sienne, que vous n'avez pas écrites : ${adresses.join(", ")}. Vérifiez-les avant d'autoriser.`,
+        ? `Adresse de réponse indiquée par ${par}, différente ${leur}, que vous n'avez pas écrite : ${adresses[0]}. Vérifiez-la avant d'autoriser.`
+        : `Adresses de réponse indiquées par ${par}, différentes ${leur}, que vous n'avez pas écrites : ${adresses.join(", ")}. Vérifiez-les avant d'autoriser.`,
     );
+  }
   if (lues.length === 1)
     phrases.push(
       `Adresse lue dans un contenu reçu, que vous n'avez pas écrite : ${lues[0]}.`,

@@ -23,6 +23,34 @@ const cle = (brute: string) => {
   );
 };
 
+/** Au-delà, l'en-tête n'est pas lu : un expéditeur l'allonge comme il veut. */
+const MAX_DE = 2_000;
+
+/**
+ * #2209 : l'en-tête `From` brut n'écrit qu'une adresse, celle que mailparser a lue. Mal formé, il en
+ * écrit deux, et chaque logiciel choisit la sienne : `=?utf-8?Q?Lea_<lea@…>?= <bob@…>` est de Lea pour
+ * mailparser, de Bob pour d'autres. Hors des guillemets, une seule adresse, entre chevrons à la fin ou
+ * nue, suivie au plus d'un commentaire sans adresse.
+ */
+export function expediteurSur(
+  entetes: readonly string[],
+  lue: string | undefined,
+): boolean {
+  const [brut, second] = entetes;
+  if (!lue || !brut || second !== undefined || brut.length > MAX_DE)
+    return false;
+  const valeur = brut
+    .slice(brut.indexOf(":") + 1)
+    .replace(/"(?:\\.|[^"\\])*"/gs, "")
+    .trim();
+  const [, chevrons, nue] =
+    /^(?:[^<>()"]*<([^<>()"\s]+)>|([^<>()"\s]+))(?:\s*\([^<>()"@]*\))?$/.exec(
+      valeur,
+    ) ?? [];
+  const ecrite = chevrons ?? nue;
+  return ecrite !== undefined && cle(ecrite) === cle(lue.trim());
+}
+
 const LIGNE = "Reply-To: ";
 
 /**

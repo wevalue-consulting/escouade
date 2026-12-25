@@ -48,7 +48,7 @@ import {
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
-import { ligneDeReponse } from "./adresse-de-reponse";
+import { expediteurSur, ligneDeReponse } from "./adresse-de-reponse";
 import { messagerieAnnulee } from "./arret-des-appels";
 import { retirerLeCache } from "./messagerie-html-cache";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
@@ -1449,6 +1449,8 @@ type Analyse = {
   entetes: Headers;
   /** La valeur brute du premier en-tête `Date`, dépliée, telle que l'expéditeur l'a écrite (#1713). */
   dateBrute: string | null;
+  /** Chaque en-tête `From` tel que l'expéditeur l'a écrit (#2209). */
+  deBruts: string[];
   texte: string | undefined;
   /** Le corps HTML du message, tel que mailparser le rend, s'il en a un (#1588). */
   html: string | undefined;
@@ -1555,6 +1557,7 @@ function analyser(
     const cache = sansCacheAvantConversion(analyseur);
     let entetes: Headers = new Map();
     let dateBrute: string | null = null;
+    let deBruts: string[] = [];
     let texte: string | undefined;
     let html: string | undefined;
     let htmlIlisible = false;
@@ -1566,6 +1569,9 @@ function analyser(
     });
     analyseur.on("headerLines", (lignes: HeaderLines) => {
       dateBrute = valeurBrute(lignes, "date");
+      deBruts = lignes
+        .filter((ligne) => ligne.key === "from")
+        .map((ligne) => Buffer.from(ligne.line, "binary").toString());
     });
     let enLecture = false;
     // Une pièce à la fois, comme `simpleParser` : l'analyse ne reprend qu'une fois la pièce finie.
@@ -1619,6 +1625,7 @@ function analyser(
       resolve({
         entetes,
         dateBrute,
+        deBruts,
         texte,
         html,
         htmlIlisible,
@@ -1837,15 +1844,21 @@ export async function lireSource(
   );
   const references = referencesDe(champ("references"));
   const cc = champ("cc") as AddressObject | AddressObject[] | undefined;
+  const de = adressesBrutes(champ("from"));
+  const deLu = adressesLues(
+    champ("from") as AddressObject | AddressObject[] | undefined,
+  );
+  // #2209 : une seule adresse lue, mais l'en-tête brut en écrit une autre. Celle-ci est peut-être la vraie.
+  const douteux =
+    de.length === 1 &&
+    !deLu.includes(ADRESSE_ILLISIBLE) &&
+    !expediteurSur(analyse.deBruts, de[0]);
   const entetes = [
-    `From: ${adressesLues(champ("from") as AddressObject | AddressObject[] | undefined)}`,
+    `From: ${deLu}${douteux ? `, ${ADRESSE_ILLISIBLE}` : ""}`,
     `To: ${adressesLues(champ("to") as AddressObject | AddressObject[] | undefined)}`,
     ...(cc ? [`Cc: ${adressesLues(cc)}`] : []),
     // #2167 : l'expéditeur attend les réponses ailleurs.
-    ...ligneDeReponse(
-      adressesBrutes(champ("from")),
-      adressesBrutes(champ("reply-to")),
-    ),
+    ...ligneDeReponse(de, adressesBrutes(champ("reply-to"))),
     `Date: ${dateLue(date, analyse.dateBrute)}`,
     `Subject: ${markdownText(surUneLigne(typeof sujet === "string" ? sujet : "").trim()) || "(no subject)"}`,
     ...(messageId ? [`Message-ID: ${markdownText(messageId)}`] : []),

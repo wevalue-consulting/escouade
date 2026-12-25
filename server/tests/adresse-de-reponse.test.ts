@@ -11,6 +11,7 @@ import {
   adressesDeReponse,
   ligneDeReponse,
 } from "../src/plugins/adresse-de-reponse";
+import { lireSource } from "../src/plugins/messagerie";
 import { callTool } from "../src/plugins/microsoft-graph";
 import { markUntrusted } from "../src/untrusted-content";
 import { startFakeMicrosoft } from "./support/fake-microsoft";
@@ -170,7 +171,7 @@ describe("la carte", () => {
         courriel(`<${LEA}>`, SECRETARIAT),
         courriel(`<${BOB}>`, SECRETARIAT),
       ),
-    ).toContain(`indiquée par ${BOB} et ${LEA}, différente`);
+    ).toContain(`indiquée par ${BOB} et ${LEA}, différente des leurs`);
     // Une adresse écrite dans le nom affiché n'est pas l'expéditeur.
     expect(phrase(courriel(`"\\<${LEA}>" <${BOB}>`, SECRETARIAT))).toContain(
       `indiquée par ${BOB}, différente`,
@@ -187,7 +188,7 @@ describe("la carte", () => {
         ),
       ),
     ).toContain(
-      "indiquée par a1@ministere.test, a2@ministere.test et 2 autres, différente",
+      "indiquée par a1@ministere.test, a2@ministere.test et 2 autres, différente des leurs",
     );
     // Un résultat trop long, coupé dans la ligne.
     expect(
@@ -201,6 +202,48 @@ describe("la carte", () => {
     expect(phrase(courriel("(unreadable address)", SECRETARIAT))).toContain(
       "indiquée par l'expéditeur d'un courriel lu, différente",
     );
+  });
+
+  test("un en-tête From brut qui écrit deux adresses ne fait nommer personne (#2209)", async () => {
+    const demandeur = async (...de: string[]) => {
+      const { entetes } = await lireSource(
+        Buffer.from(
+          [
+            ...de.map((ligne) => `From: ${ligne}`),
+            `Reply-To: <${SECRETARIAT}>`,
+            "Subject: Demande",
+            "",
+            "Bonjour",
+          ].join("\r\n"),
+        ),
+      );
+      const lue = adressesDeReponse(
+        markUntrusted(`${entetes.join("\n")}\n\nBonjour`, "courriel"),
+      );
+      expect(lue.map(({ adresse }) => adresse)).toEqual([SECRETARIAT]);
+      return lue[0]?.expediteur;
+    };
+    for (const [de, attendu] of [
+      [BOB, BOB],
+      [`<${BOB}>`, BOB],
+      [`Bob Martin <${BOB}>`, BOB],
+      [`"Martin, Bob" <${BOB}>`, BOB],
+      [`"Lea <${LEA}>" <${BOB}>`, BOB],
+      [`${BOB} (Bob Martin)`, BOB],
+      [`=?utf-8?Q?Zo=C3=A9?= =?utf-8?Q?_Petit?=\r\n <${BOB}>`, BOB],
+      ["Zoé <zoe@école.example>", "zoe@xn--cole-9oa.example"],
+      [`=?utf-8?Q?Lea_<${LEA}>?= <${BOB}>`, undefined],
+      [`<${LEA}> <${BOB}>`, undefined],
+      [`"Lea" <${LEA}> ( <${BOB}>`, undefined],
+      [`${LEA} (${BOB})`, undefined],
+      [`<${LEA}>, <${BOB}>`, undefined],
+    ] as const)
+      expect([de, await demandeur(de)]).toEqual([de, attendu]);
+    expect(await demandeur(`<${LEA}>`, `<${BOB}>`)).toBeUndefined();
+    const debut = performance.now();
+    for (const suite of ['"', '\\"', "(", "<a@", " "])
+      await demandeur(`${suite.repeat(60_000)}<${BOB}>`).catch(() => undefined);
+    expect(performance.now() - debut).toBeLessThan(5_000);
   });
 
   test("ne dit rien d'une adresse de réponse que la personne a écrite", () => {
