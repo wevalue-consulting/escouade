@@ -23,6 +23,10 @@ import { localThreadRuns, localThreads } from "../src/db/schema/threads";
 import { createMemoryStore } from "../src/memory/store";
 import { createPasswordStore } from "../src/passwords/store";
 import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
+import {
+  direLesToursCoupes,
+  TOUR_COUPE_LINE,
+} from "../src/runtime/tour-commence";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /*
@@ -697,6 +701,67 @@ for (const arret of [false, true])
     expect(await afterRestart(threadId)).toEqual(
       exchange("Avant", "Manqué", "Suivant"),
     );
+  });
+
+for (const arret of ["propre", "brutal"] as const)
+  test(`Escouade (#2151) : arrêt ${arret} pendant un tour qui suit un tour en retard de la même conversation : l'ordre reste, et la coupure est dite`, async () => {
+    let aRater = 0;
+    const target = await start({
+      database: new Proxy(database, {
+        get(cible, nom, recepteur) {
+          if (nom !== "transaction" || aRater === 0)
+            return Reflect.get(cible, nom, recepteur);
+          aRater -= 1;
+          return async () => {
+            throw new Error("Écriture indisponible.");
+          };
+        },
+      }),
+      onWriteError: () => {},
+    });
+    const threadId = `t-${randomUUID()}`;
+    const conversation = async () => {
+      const [ligne] = await database
+        .select({ messages: localThreads.messages })
+        .from(localThreads)
+        .where(eq(localThreads.id, threadId));
+      return ((ligne?.messages ?? []) as Message[]).map(
+        ({ content }) => content,
+      );
+    };
+    const demandee = async (demande: string) => {
+      for (let essai = 0; essai < 200; essai += 1) {
+        if ((await conversation()).includes(demande)) return;
+        await Bun.sleep(5);
+      }
+      throw new Error(`Jamais en base : ${demande}`);
+    };
+    // La demande s'écrit, pas la réponse ; puis la demande suivante s'écrit avant le rattrapage.
+    const finirManque = commencer(target, threadId, "Manqué");
+    await demandee("Manqué");
+    aRater = 1;
+    await finirManque();
+    await target.flush();
+    expect(target.enRetard(threadId)).toBe(true);
+    const finirSuivant = commencer(target, threadId, "Suivant");
+    await demandee("Suivant");
+    if (arret === "propre") {
+      target.arretEnCours = () => true;
+      await target.stop({ threadId, ownerId: owner } as never);
+      await finirSuivant();
+      await target.viderAvantArret();
+    } else await target.retenterLesRetards();
+    expect(target.enRetard(threadId)).toBe(false);
+    // Le démarrage suivant, sur la même base.
+    await direLesToursCoupes(database, (error) => {
+      throw error;
+    });
+    expect(await conversation()).toEqual([
+      ...exchange("Manqué").messages,
+      "Suivant",
+      TOUR_COUPE_LINE,
+    ]);
+    if (arret === "brutal") await finirSuivant();
   });
 
 test("Escouade (#2151) : deux mémoires en retard sur la même conversation : rien de perdu, et chacune refaite une fois par essai", async () => {

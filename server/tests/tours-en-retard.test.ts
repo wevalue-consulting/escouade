@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import { beforeEach, expect, spyOn, test } from "bun:test";
+import { historyBeforeRunningTurn } from "../src/runtime/postgres-agent-runner";
 import {
   baseEnPanne,
   ESSAI_MAX_MS,
@@ -149,3 +151,18 @@ test.each([
     expect(baseEnPanne(echec)).toBe(panneAttendue);
   },
 );
+
+test("une réponse en retard se range avant la demande du tour qui court déjà", () => {
+  const [premier, reponse, suivant] = ["premier", "réponse", "suivant"].map(
+    (id) => ({ id, role: id === "réponse" ? "assistant" : "user" }),
+  );
+  expect(
+    historyBeforeRunningTurn([premier, suivant], [premier, reponse]),
+  ).toEqual([premier, reponse, suivant]);
+  // Rien en commun avec la base : elle garde sa place, et rien ne se perd.
+  expect(historyBeforeRunningTurn([suivant], [premier, reponse])).toEqual([
+    suivant,
+    premier,
+    reponse,
+  ]);
+});

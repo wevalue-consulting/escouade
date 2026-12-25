@@ -27,6 +27,7 @@ import {
 import {
   direLesToursCoupes,
   effacerLesMarques,
+  estUneMarque,
   garderLaDemande,
   quandLeTourCommence,
 } from "./tour-commence";
@@ -492,6 +493,22 @@ export function writtenHistory(
 ): unknown[] {
   const cut = sent ? regenerateCut(base, sent) : undefined;
   return keepHistory(cut === undefined ? base : base.slice(0, cut + 1), next);
+}
+
+/**
+ * Escouade (#2151) : les messages à écrire quand le tour suivant court déjà. Sa demande, que la base a
+ * et que l'instantané n'a pas, reste à la fin : la réponse en retard se range avant elle.
+ */
+export function historyBeforeRunningTurn(
+  base: unknown[],
+  next: unknown[],
+): unknown[] {
+  const known = new Set(next.map(messageId));
+  known.delete(undefined);
+  const end =
+    base.findLastIndex((message) => known.has(messageId(message))) + 1;
+  if (end === 0) return keepHistory(base, next);
+  return [...keepHistory(base.slice(0, end), next), ...base.slice(end)];
 }
 
 /**
@@ -1370,12 +1387,14 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
            * en mémoire ne sont que les siens.
            */
           if (existing && existing.messages.length > 0) {
-            written = writtenHistory(
-              existing.messages,
-              messages,
-              // Écrite pendant un autre tour, elle prendrait sa demande pour une fin à remplacer.
-              fromBase && !pendantUnTour ? sent : undefined,
-            );
+            // Écrite pendant un autre tour, elle prendrait sa demande pour une fin à remplacer.
+            written = pendantUnTour
+              ? historyBeforeRunningTurn(existing.messages, messages)
+              : writtenHistory(
+                  existing.messages,
+                  messages,
+                  fromBase ? sent : undefined,
+                );
             partial = !fromBase || written !== messages;
           }
           abandoned = await this.#writeMissed(tx, thread, missed);
@@ -1484,8 +1503,12 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
             .insert(localThreadRuns)
             .values({
               ...row,
-              // Dans leur ordre, même finis dans la même milliseconde (#774).
-              createdAt: sql`greatest(${row.createdAt.toISOString()}::timestamptz, (select max("created_at") + interval '1 microsecond' from "local_thread_runs" where "thread_id" = ${threadId}))`,
+              /*
+               * Dans leur ordre, même finis dans la même milliseconde (#774). Une marque ne compte pas
+               * (#2151) : daté après celle du tour en cours, ce tour passerait pour sa suite, et une
+               * coupure ne se dirait pas (`direLesToursCoupes`).
+               */
+              createdAt: sql`greatest(${row.createdAt.toISOString()}::timestamptz, (select max("created_at") + interval '1 microsecond' from "local_thread_runs" where "thread_id" = ${threadId} and not ${estUneMarque(sql`"run_id"`)}))`,
             })
             .onConflictDoNothing();
         })
