@@ -3,6 +3,7 @@ import {
   AGENDA_REMINDER,
 } from "@openbot/shared/agenda-event";
 import {
+  APPEL_COUPE_PAR_UNE_ATTENTE,
   APPROVED_IN_PROGRESS,
   declinedByPerson,
   doneByPerson,
@@ -45,6 +46,10 @@ export function isEventTool(name: string) {
  */
 export const REFUSAL_MARKER = "Refused.";
 
+/** Escouade (#2208) : cet appel s'est arrêté parce qu'une autre étape attendait la personne (#1995). */
+export const coupeParUneCarte = (answer: string | undefined) =>
+  answer === `${REFUSAL_MARKER} ${APPEL_COUPE_PAR_UNE_ATTENTE}`;
+
 /**
  * Why a step was not carried out, when it was refused, or undefined when it was not: the reason
  * behind {@link REFUSAL_MARKER}, or the sentence the approval service answers a step the person
@@ -54,6 +59,9 @@ export const REFUSAL_MARKER = "Refused.";
  */
 export function refusalOf(answer: string | undefined): string | undefined {
   if (answer === undefined) return undefined;
+  // Escouade (#2208) : coupé par la carte d'une autre étape, l'appel porte la marque d'un refus, mais ni
+  // une règle ni la personne ne l'a refusé. Il se lit « non exécuté » (`unfinishedOf`).
+  if (coupeParUneCarte(answer)) return undefined;
   if (answer.startsWith(REFUSAL_MARKER))
     return answer.slice(REFUSAL_MARKER.length).trim();
   return declinedByPerson(answer) ? answer.trim() : undefined;
@@ -328,6 +336,7 @@ export function unfinishedOf(
   // Escouade (#1845) : une action autorisée dont l'issue est inconnue, ou qui n'a pas pu se faire.
   if (answer === OUTCOME_UNKNOWN) return "maybe-run";
   if (answer.startsWith("Not done:")) return "not-run";
+  if (coupeParUneCarte(answer)) return "not-run";
   /*
    * Escouade (#511, point 6) : un partage privé que le contrôle n'a pas refait, parce qu'il est déjà
    * parti, ou peut-être parti, sur l'accord du propriétaire. Rien n'est parti de cette étape : elle

@@ -861,7 +861,7 @@ for (const [key, decision, result] of [
     expect(
       reopened.getByText(
         decision === "deny"
-          ? "Bloqué : Créer un événement"
+          ? "Refusé : Créer un événement"
           : "Créer un événement",
       ),
     ).toBeTruthy();
@@ -1261,11 +1261,11 @@ test("#1049 et #1244, le document créé reste distinct des dépôts refusé, à
   );
   await view.findByText("Fichier déposé");
   expect(view.getByText("Document créé")).toBeTruthy();
-  expect(view.getByText("Bloqué : Déposer un fichier")).toBeTruthy();
+  expect(view.getByText("Refusé : Déposer un fichier")).toBeTruthy();
   expect(view.getAllByText("Créer un document")).toHaveLength(2);
   expect(view.container.querySelector("details[open]")).toBeNull();
   for (const summary of view.container.querySelectorAll("summary"))
-    expect(summary.textContent).not.toMatch(/Atlas|documentId|fileId/);
+    expect(summary.textContent).not.toMatch(/documentId|fileId/);
   const ligne = view.getByText("Dépôt à vérifier");
   const user = userEvent.setup({ document });
   await user.click(view.getByText("Document créé"));
@@ -1312,7 +1312,7 @@ test("#1244, le message exact d'erreur du dépôt ouvre le conseil, pas le conte
     </>,
   );
   expect(view.getAllByText("Dépôt à vérifier")).toHaveLength(1);
-  expect(view.getByText("Bloqué : Déposer un fichier")).toBeTruthy();
+  expect(view.getByText("Refusé : Déposer un fichier")).toBeTruthy();
   expect(view.getByText("Créer un document")).toBeTruthy();
 });
 
@@ -2028,7 +2028,7 @@ test("#1253, le refus du stockage s'explique en français, sans le confondre ave
   expect(view.getByText("Créer un document")).toBeTruthy();
 });
 
-test("#1253, un dépôt renommé par Fichiers reste « Fichier déposé », avec le nom retenu une fois déplié", async () => {
+test("#1253, un dépôt renommé par Fichiers reste « Fichier déposé », avec le nom retenu, et le lien une fois déplié", async () => {
   const recu =
     enveloppe(`Uploaded [releve_01.txt](http://localhost:8072/explorer/items/files/${itemId}/)
 fileId: ${itemId}
@@ -2067,7 +2067,10 @@ Drive checks new files before it serves them: it opens in Drive once that check 
   );
   const ligne = await view.findByText("Fichier déposé");
   const volet = ligne.closest("details")!;
-  expect(volet.querySelector("summary")?.textContent).not.toContain("releve");
+  // #2208 : le nom retenu se lit sans déplier.
+  expect(volet.querySelector("summary")?.textContent).toContain(
+    "releve_01.txt dans Fichiers",
+  );
   const user = userEvent.setup({ document });
   await user.click(ligne);
   expect(volet.open).toBe(true);

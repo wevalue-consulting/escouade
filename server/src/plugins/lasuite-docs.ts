@@ -1601,7 +1601,7 @@ export async function readBeforeApproval(
     `/documents/${parentId}/`,
   );
   if (!read.ok && ouverte.signal?.aborted)
-    return { refusal: phraseAppelArrete("Docs") };
+    return { refusal: phraseAppelArrete("Docs", ouverte.signal) };
   /*
    * #1046 : une création déjà répondue, rejouée, relit son parent avant que sa réponse enregistrée
    * soit rendue (`plugin-store/calls.ts`). Si la création a pu partir (`mayHaveCreated`) et que cette
@@ -1700,7 +1700,8 @@ async function sansHomonyme(
     titre,
     path === "/documents/",
   );
-  if (ouverte.signal?.aborted) return { refusal: phraseAppelArrete("Docs") };
+  if (ouverte.signal?.aborted)
+    return { refusal: phraseAppelArrete("Docs", ouverte.signal) };
   if ("refusal" in trouve) return trouve;
   if (trouve.id) {
     const origin = laSuiteFor(environment)?.docsOrigin ?? "";

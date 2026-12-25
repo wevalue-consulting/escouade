@@ -867,7 +867,7 @@ export function pdfFileRefusal(reason: PdfRefusal, name: string): string {
  * Escouade (#187) : le code du catalogue (`shared/person-messages.ts`) de chaque raison, pour la
  * personne qui joint le PDF.
  */
-const PDF_REFUSAL_CODE = {
+export const PDF_REFUSAL_CODE = {
   "too-large": "attachment.pdf_too_large",
   "not-pdf": "attachment.pdf_not_pdf",
   scanned: "attachment.pdf_scanned",

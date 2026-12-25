@@ -8,6 +8,7 @@ import { intlLocale, plural, t } from "@/lib/i18n";
 import type { VisibleChatItem } from "./chat-messages";
 import {
   IconStack,
+  problemesDe,
   type StepDetails,
   StepIcon,
   StepRow,
@@ -237,7 +238,7 @@ export const EarlierSteps = memo(function EarlierSteps({
   steps: readonly ToolItem[];
 }) {
   const details = steps.map(stepDetails);
-  const issues = details.filter((step) => step.failed || step.refused).length;
+  const issues = problemesDe(details);
   const kinds = [...new Set(details.map((step) => step.kind))];
   return (
     <ToolLine

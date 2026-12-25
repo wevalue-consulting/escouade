@@ -1,5 +1,6 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { CopilotKitContext } from "@copilotkit/react-core/v2/context";
+import { declinedByPerson } from "@openbot/shared/approval-outcomes";
 import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
@@ -44,6 +45,10 @@ import { ColleagueFace } from "@/components/agents/colleague-face";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
 import { useColleagueState } from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  sujetDeLaLecture,
+  sujetDeLEcriture,
+} from "@/lib/plugins/nom-du-fichier";
 import { botOfAgent, useBotOnScreen } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import {
@@ -97,6 +102,13 @@ import {
 import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
+import {
+  ResultatAgenda,
+  refusAgendaEnTexteBrut,
+  sansLignePourEcran,
+  type VueAgenda,
+  vueAgendaDuResultat,
+} from "./resultat-etape";
 import {
   CONSULTED_FACE,
   ConnexionsDesConsultations,
@@ -348,6 +360,8 @@ export type StepDetails = {
   pending: boolean;
   failed: boolean;
   refused: boolean;
+  /** Escouade (#2208) : refusée par la personne, et non par une règle. */
+  declined?: true;
   /**
    * Escouade (#454) : sans résultat, et sa réponse le dit : « non exécutée », ou « peut-être faite »
    * (un appel resté sans réponse, réparé au message suivant). `output` est alors la phrase de la
@@ -374,6 +388,13 @@ export type StepDetails = {
    * session id) and its output was the provider's JSON.
    */
   sources?: ResearchSource[];
+  /**
+   * Escouade (#1905) : une lecture d'agenda ou une recherche de créneaux, dite dans la langue de la
+   * personne. L'étape s'ouvre sur elle seule : ses arguments étaient écrits par le modèle.
+   */
+  agenda?: VueAgenda;
+  /** Escouade (#1905) : `output` est du texte, jamais du Markdown (un refus d'une lecture d'agenda). */
+  texteBrut?: true;
   /** A subtask's own facts, which its row reads to find and draw the steps it took. */
   subtask?: {
     toolCallId: string;
@@ -450,6 +471,12 @@ function readableInputs(
   return Object.entries(args)
     .filter(([key]) => !(name.startsWith("host_") && key === "grantId"))
     .map(([key, value]) => [key, inputValue(value)] as [string, string]);
+}
+
+/** Escouade (#2208) : les étapes qui ont buté. Le refus de la personne est son choix, pas un problème. */
+export function problemesDe(steps: readonly StepDetails[]): number {
+  return steps.filter((step) => step.failed || (step.refused && !step.declined))
+    .length;
 }
 
 export function stepDetails(step: ToolItem): StepDetails {
@@ -556,11 +583,15 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     (unoffered || invalid !== undefined || toolResultFailed(step.result));
   // Escouade (#454) : « non exécutée » ou « peut-être faite », dite dans la langue de la personne.
   const unfinished = refused || failed ? undefined : unfinishedOf(answer);
+  // #1905 : le résultat se lit comme celui d'une étape seule (`ServerToolLine`).
+  const agenda = vueAgendaDuResultat(name, answer, { refused, failed });
+  const shown = folderStepBody(name, body);
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
     failed,
     refused,
+    ...(reason && declinedByPerson(reason) ? { declined: true as const } : {}),
     ...(unfinished ? { unfinished } : {}),
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
@@ -572,13 +603,17 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
         : // #696 : une étape faite par la personne, dite dans sa langue (`doneByYou`).
           doneByYou(answer)
           ? { output: outcomeForPerson(answer) }
-          : body && !own && folderStepBody(name, body)
+          : body && !own && shown
             ? {
                 output: unoffered
                   ? UNOFFERED_TOOL_SENTENCE
-                  : (folderStepBody(name, body) ?? ""),
+                  : sansLignePourEcran(name, shown),
               }
             : {}),
+    ...(agenda ? { agenda } : {}),
+    ...(refusAgendaEnTexteBrut(name, answer)
+      ? { texteBrut: true as const }
+      : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
   const folderSubject = folderStepSubject(name, args, folders);
@@ -598,7 +633,12 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
 
   const [, server = "", ...rest] = name.split("__");
   const role = researchRoleOfTool(server, rest.join("__"));
-  const { label, detail } = readToolName(name);
+  const { label, detail: application } = readToolName(name);
+  // Escouade (#2131) : une lecture de Fichiers nomme son fichier, réussie ou non.
+  // Escouade (#2208) : une écriture dans Docs ou Fichiers aussi. Seule la conversation en cours a le reçu.
+  const detail =
+    sujetDeLEcriture(name, args, undefined, application) ??
+    sujetDeLaLecture(name, args, answer, application);
   const urls = role === "fetch" ? urlsOf(args) : [];
   const sources =
     role && !outcome.failed && !refused && !unfinished && body
@@ -1046,6 +1086,12 @@ export function StepStatus({
           : t("Non terminé", "Not completed")}
       </span>
     );
+  if (step.declined)
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {t("Refusé", "Declined")}
+      </span>
+    );
   if (step.refused)
     return (
       <span className="shrink-0 text-destructive">
@@ -1162,7 +1208,8 @@ export function StepRow({
               sources={step.sources}
             />
           ) : null}
-          {step.inputs.length && !step.sources ? (
+          {step.agenda ? <ResultatAgenda vue={step.agenda} /> : null}
+          {step.inputs.length && !step.sources && !step.agenda ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted-foreground">
               {step.inputs.map(([key, value]) => (
                 <div className="contents" key={key}>
@@ -1174,9 +1221,13 @@ export function StepRow({
               ))}
             </dl>
           ) : null}
-          {step.output && !step.sources ? (
+          {step.output && !step.sources && !step.agenda ? (
             step.technical ? (
               <InvalidCallBody detail={step.technical} sentence={step.output} />
+            ) : step.texteBrut ? (
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {step.output}
+              </p>
             ) : (
               <StepOutput output={step.output} verbatim={step.verbatim} />
             )
@@ -1397,7 +1448,7 @@ export function ToolActivity({
   const working = pendingSubtasks.filter(
     (step) => !estUneConsultation(step),
   ).length;
-  const issues = steps.filter((step) => step.failed || step.refused).length;
+  const issues = problemesDe(steps);
   /*
    * Escouade (#540) : la consultation se voit. La ligne porte la tête de chaque spécialiste consulté,
    * avec son état, à la place de l'icône des sous-tâches quand toutes en sont.

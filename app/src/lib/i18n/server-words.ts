@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
-import { outcomeForPerson as outcomeIn } from "@openbot/shared/approval-outcomes";
+import {
+  APPEL_COUPE_PAR_UNE_ATTENTE,
+  outcomeForPerson as outcomeIn,
+} from "@openbot/shared/approval-outcomes";
 import { de } from "@openbot/shared/elision";
 import { invalidToolCallForPerson as invalidIn } from "@openbot/shared/invalid-tool-call";
 import {
@@ -148,6 +151,9 @@ export function serverWords(text: string): string {
  * l'interface. À utiliser partout dans l'application à la place de celle de `shared`.
  */
 export function outcomeForPerson(text: string): string {
+  // Escouade (#2208) : cette phrase arrive avec la marque d'un refus, que la personne ne lit pas.
+  if (text === `Refused. ${APPEL_COUPE_PAR_UNE_ATTENTE}`)
+    return outcomeForPerson(APPEL_COUPE_PAR_UNE_ATTENTE);
   return serverWords(outcomeIn(text, locale()));
 }
 

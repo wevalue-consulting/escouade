@@ -5,6 +5,7 @@ import {
   useRenderActivityMessage,
   useRenderToolCall,
 } from "@copilotkit/react-core/v2";
+import { declinedByPerson } from "@openbot/shared/approval-outcomes";
 import {
   ODS_MIME,
   transcriptMimeType,
@@ -22,16 +23,11 @@ import { answeredBy } from "@openbot/shared/handoff-markers";
 import { isMinutesMessage } from "@openbot/shared/meeting-minutes";
 import type { ReactionDuCollegue } from "@openbot/shared/reactions";
 import {
-  OUTILS_DONNEES_OUVERTES_PREFIXE,
-  sansLigneDesSources,
-} from "@openbot/shared/sources-lues";
-import {
   readSpreadsheetCut,
   SPREADSHEET_CUT_HEADER,
   type SpreadsheetCut,
 } from "@openbot/shared/spreadsheet-cut";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
-import { OUTILS_LEGIFRANCE_PREFIXE } from "@openbot/shared/textes-lus";
 import { answersTheModel, ownToolSubject } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
 import {
@@ -103,6 +99,10 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { attachmentUrl, mediaTypeOf } from "@/lib/channels/attachments";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
+import {
+  sujetDeLaLecture,
+  sujetDeLEcriture,
+} from "@/lib/plugins/nom-du-fichier";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
@@ -132,16 +132,6 @@ import {
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { useOnline } from "@/lib/online";
-import {
-  creneauxPourPersonne,
-  creneauxVusPourPersonne,
-  estUneRechercheDeCreneaux,
-} from "@/lib/plugins/agenda-creneaux";
-import {
-  estUneLectureAgenda,
-  evenementsPourPersonne,
-  lectureAgendaPourPersonne,
-} from "@/lib/plugins/agenda-evenements";
 import { mailWords, SEND_MAIL_TOOL } from "@/lib/plugins/recu-courriel";
 import {
   type confirmationSuite,
@@ -166,6 +156,7 @@ import {
   UNOFFERED_TOOL_SENTENCE,
   unfinishedOf,
   unofferedTool,
+  coupeParUneCarte,
 } from "@/lib/plugins/tool-result";
 import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
 import { useResultVisibility } from "@/lib/product-telemetry";
@@ -190,10 +181,8 @@ import {
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
-import { CreneauxLibres } from "./creneaux-libres";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
-import { LectureAgenda } from "./lecture-agenda";
 import { MessageMarks } from "./message-reactions";
 import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
@@ -204,6 +193,12 @@ import {
   TranscriptionsDuFil,
 } from "./relire-transcription";
 import { ResearchResults } from "./research-results";
+import {
+  ResultatAgenda,
+  refusAgendaEnTexteBrut,
+  sansLignePourEcran,
+  vueAgendaDuResultat,
+} from "./resultat-etape";
 import {
   LiveSpeaker,
   lignesDuTeteATete,
@@ -2628,8 +2623,11 @@ export function ServerToolLine({
     );
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share").
+  // Escouade (#2131) : une lecture de Fichiers nomme aussi le sien, dit par la réponse.
+  // Escouade (#2208) : une écriture dans Docs ou Fichiers nomme son document, quelle qu'en soit l'issue.
   const detail =
-    named.detail ??
+    sujetDeLEcriture(name, args, confirmation?.nom, named.detail) ??
+    sujetDeLaLecture(name, args, result, named.detail) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args);
   /*
@@ -2670,31 +2668,14 @@ export function ServerToolLine({
    * server's copy is what the model is told and "Refused." in front of a reason is right for it.
    */
   const body = agendaForPerson(name, answer) ?? (refused ? reason : answer);
-  /*
-   * #1614 : une lecture d'agenda réussie, dite par un composant depuis sa partie structurée : chaque
-   * valeur d'un tiers y est un nœud de texte, jamais du Markdown (revues de la PR 1630).
-   */
-  const lectureAgenda =
-    running || refused || failed
-      ? undefined
-      : lectureAgendaPourPersonne(name, answer);
-  if (lectureAgenda)
-    return (
-      <ToolLine label={label} {...(detail ? { detail } : {})}>
-        <LectureAgenda vue={lectureAgenda} />
-      </ToolLine>
-    );
-  /*
-   * #1665 : de même, une recherche de créneaux libres. Des disponibilités incertaines ou un agenda
-   * nommé illisible sont une erreur du connecteur qui porte sa partie structurée : la ligne garde
-   * son statut d'échec, et le corps se lit comme les autres.
-   */
-  const creneauxLibres =
-    running || refused ? undefined : creneauxVusPourPersonne(name, answer);
-  if (creneauxLibres)
+  // #1905 : une lecture d'agenda ou une recherche de créneaux, dite comme dans une étape repliée.
+  const agenda = running
+    ? undefined
+    : vueAgendaDuResultat(name, answer, { refused, failed });
+  if (agenda)
     return (
       <ToolLine label={label} failed={failed} {...(detail ? { detail } : {})}>
-        <CreneauxLibres vue={creneauxLibres} />
+        <ResultatAgenda vue={agenda} />
       </ToolLine>
     );
   // A Team Bot asking to use this person's own account draws its consent card, not the sentence.
@@ -2715,15 +2696,30 @@ export function ServerToolLine({
   const depot = depotDansFil(name, answer) ?? creationDansFil(name, answer);
   if (depot)
     return (
-      <ToolLine label={depot.label} detail={named.detail}>
+      <ToolLine label={depot.label} detail={detail}>
         <p>{depot.detail}</p>
       </ToolLine>
     );
+  const declined = reason !== undefined && declinedByPerson(reason);
   // Aucun reçu privé rattaché à cet envoi. Le texte brut du connecteur
   // ne prouve rien, même si un ancien appel annonçait un succès.
   if (name === SEND_MAIL_TOOL && !running) {
+    // Escouade (#2208) : arrêté par la carte d'une autre étape, rien n'est parti : pas « envoi incertain ».
+    if (coupeParUneCarte(answer))
+      return (
+        <ToolLine label={label} unfinished="not-run">
+          <p>{outcomeForPerson(answer ?? "")}</p>
+        </ToolLine>
+      );
     if (refused || invalid || unoffered)
-      return <ToolLine label={label} refused={refused} failed={!refused} />;
+      return (
+        <ToolLine
+          label={label}
+          refused={refused}
+          declined={declined}
+          failed={!refused}
+        />
+      );
     const words = mailWords("uncertain");
     return (
       <ToolLine label={words.label}>
@@ -2818,6 +2814,7 @@ export function ServerToolLine({
       {...(refused ? { attempted: ownToolAttempt(name) ?? undefined } : {})}
       label={label}
       refused={refused}
+      declined={declined}
       failed={failed}
       {...(unfinished ? { unfinished } : {})}
       running={running}
@@ -2827,10 +2824,7 @@ export function ServerToolLine({
       ) : shown &&
         (isEventTool(name) ||
           creationDocs ||
-          // #1614 : un refus d'une lecture d'agenda, en français, est du texte brut.
-          evenementsPourPersonne(name, answer) !== undefined ||
-          // #1665 : de même, un refus de texte fixe d'une recherche de créneaux.
-          creneauxPourPersonne(name, answer) !== undefined) ? (
+          refusAgendaEnTexteBrut(name, answer)) ? (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {forDisplay(shown)}
         </p>
@@ -2844,13 +2838,7 @@ export function ServerToolLine({
           remarkPlugins={toolResultRemarkPlugins}
           translations={markdownTranslations()}
         >
-          {/* #874 : la partie structurée des données ouvertes est pour l'écran, pas pour la personne. #1614 : de même pour celle d'une lecture d'agenda. #1665 : et d'une recherche de créneaux. #1785 : et de Légifrance. */}
-          {name.startsWith(OUTILS_DONNEES_OUVERTES_PREFIXE) ||
-          name.startsWith(OUTILS_LEGIFRANCE_PREFIXE) ||
-          estUneLectureAgenda(name) ||
-          estUneRechercheDeCreneaux(name)
-            ? sansLigneDesSources(forDisplay(shown))
-            : forDisplay(shown)}
+          {sansLignePourEcran(name, forDisplay(shown))}
         </Streamdown>
       ) : null}
     </ToolLine>

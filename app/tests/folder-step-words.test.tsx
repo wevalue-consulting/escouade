@@ -119,7 +119,7 @@ test("a folder change declined on the conversation's card reads as declined, not
   });
   const view = line("host_write_file", edit, DECLINED_BY_PERSON);
   const text = view.container.textContent ?? "";
-  expect(text).toContain("Blocked: Save a file");
+  expect(text).toContain("Declined: Save a file");
   expect(text).toContain("notes.txt · You declined it.");
   expect(text).not.toContain("Saved a file");
   // The sentence written for the Bot is not what the person reads.
@@ -131,12 +131,12 @@ test("a folder change declined on the conversation's card reads as declined, not
     JSON.stringify({ grantId: "g", command: "wc -c notes.txt" }),
     DECLINED_BY_PERSON,
   );
-  expect(command.container.textContent).toContain("Blocked: Run a command");
+  expect(command.container.textContent).toContain("Declined: Run a command");
   expect(command.container.textContent).toContain("You declined it.");
   expect(command.container.textContent).not.toContain("Ran a command");
 });
 
-test("in a folded run, a folder step declined on the card is Blocked, named for what was tried", () => {
+test("in a folded run, a folder step declined on the card is Declined, named for what was tried", () => {
   const item: Extract<VisibleChatItem, { kind: "tool" }> = {
     kind: "tool",
     id: "d",

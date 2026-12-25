@@ -1198,7 +1198,7 @@ export async function readBeforeApproval(
   };
   const read = await drive(bounded, environment, "GET", `/items/${folderId}/`);
   if (!read.ok && ouverte.signal?.aborted)
-    return { refusal: phraseAppelArrete("Fichiers") };
+    return { refusal: phraseAppelArrete("Fichiers", ouverte.signal) };
   // #1057. Si la réservation a pu partir, le refus actuel ne dit rien du
   // résultat du dépôt précédent. Ne jamais en restituer le contenu ici.
   const refusDossier = (motif: string) => ({
@@ -1233,7 +1233,7 @@ export async function readBeforeApproval(
     return refusDossier(REFUS_DEPOT.lectureSeule);
   const path = await folderPath(bounded, environment, folderId, folder);
   if (ouverte.signal?.aborted)
-    return { refusal: phraseAppelArrete("Fichiers") };
+    return { refusal: phraseAppelArrete("Fichiers", ouverte.signal) };
   if (!path) return refusDossier(REFUS_DEPOT.cheminInverifiable);
   shown.folderTitle = path.title;
   shown.folderAccess = folderAccessLine(folder);
@@ -1261,7 +1261,7 @@ export async function readBeforeApproval(
     MAX_LIST_ITEMS,
   );
   if (ouverte.signal?.aborted)
-    return { refusal: phraseAppelArrete("Fichiers") };
+    return { refusal: phraseAppelArrete("Fichiers", ouverte.signal) };
   if (!children.ok)
     return {
       refusal: `The folder contents could not be verified. Nothing was asked or uploaded. ${children.message}`,

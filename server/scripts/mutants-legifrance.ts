@@ -39,6 +39,7 @@ const ETATS_TEST = "server/tests/legifrance-etats.test.ts";
 const MAGASIN = "server/tests/legifrance.integration.test.ts";
 const CONTRAT_TEST = "shared/textes-lus.test.ts";
 const FIL = "app/tests/legifrance-fil.test.tsx";
+const ETAPE_REPLIEE = "app/tests/etape-repliee-comme-seule.test.tsx";
 
 // Les fichiers mutés.
 const CATALOGUE = "server/src/plugins/catalogue.ts";
@@ -52,7 +53,8 @@ const SERVICE = "server/src/plugins/source-service.ts";
 const CONSULTATION = "server/src/agents/consultation.ts";
 const RELANCES = "server/src/plugins/transient.ts";
 const CONTRAT = "shared/textes-lus.ts";
-const ECRAN = "app/src/components/channels/chat-transcript.tsx";
+const ECRAN = "app/src/components/channels/resultat-etape.tsx";
+const ACTIVITE = "app/src/components/channels/tool-activity.tsx";
 
 const MUTANTS: Mutant[] = [
   // --- La porte ---
@@ -1137,9 +1139,34 @@ const MUTANTS: Mutant[] = [
     name: "la partie structurée s'affiche à la personne",
     group: "contrat",
     file: ECRAN,
-    from: "          name.startsWith(OUTILS_LEGIFRANCE_PREFIXE) ||\n",
+    from: "    name.startsWith(OUTILS_LEGIFRANCE_PREFIXE) ||\n",
     to: "",
     suites: [FIL],
+  },
+  // Une étape repliée avec d'autres se lit comme une étape seule (#1905).
+  {
+    name: "dans une étape repliée, la partie structurée s'affiche de nouveau",
+    group: "contrat",
+    file: ACTIVITE,
+    from: "                  : sansLignePourEcran(name, shown),\n",
+    to: "                  : shown,\n",
+    suites: [ETAPE_REPLIEE],
+  },
+  {
+    name: "dans une étape repliée, une lecture d'agenda montre de nouveau le texte du modèle",
+    group: "contrat",
+    file: ACTIVITE,
+    from: "    ...(agenda ? { agenda } : {}),\n",
+    to: "",
+    suites: [ETAPE_REPLIEE],
+  },
+  {
+    name: "dans une étape repliée, un refus d'une lecture d'agenda passe par le Markdown",
+    group: "contrat",
+    file: ACTIVITE,
+    from: "    ...(refusAgendaEnTexteBrut(name, answer)\n      ? { texteBrut: true as const }\n      : {}),\n",
+    to: "",
+    suites: [ETAPE_REPLIEE],
   },
 ];
 
