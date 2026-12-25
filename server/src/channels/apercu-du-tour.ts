@@ -59,7 +59,7 @@ export function createApercuDuTour(deps: {
       await deps.channels.recordActivity(
         await deps.actorFor(tour.ownerId),
         conversation.id,
-        { text, agentId: tour.agentId, at: new Date() },
+        { text, agentId: tour.agentId, at: tour.fini },
       );
     } catch (error) {
       // Quittée ou supprimée pendant le tour : plus personne à prévenir.

@@ -263,12 +263,12 @@ ici(
       await sql`select user_id from channel_threads where thread_id = ${threadId}`;
     const database = createDatabase(base.url);
     try {
-      const ecrits: { id: string; text: string }[] = [];
+      const ecrits: { id: string; text: string; at: Date }[] = [];
       const dire = createApercuDuTour({
         database,
         channels: {
-          recordActivity: async (_, canal, { text }) => {
-            ecrits.push({ id: canal, text });
+          recordActivity: async (_, canal, { text, at }) => {
+            ecrits.push({ id: canal, text, at });
           },
         },
         actorFor: async () => ({ id: ownerId }) as never,
@@ -279,6 +279,7 @@ ici(
         ownerId,
         agentId: BOT,
         messages: [avant] as never[],
+        fini: new Date("2026-12-24T10:00:00.000Z"),
         recus: new Set(["a"]),
         arrete: false,
         enEchec: false,
@@ -294,7 +295,7 @@ ici(
       });
       // La conversation d'une autre personne n'est jamais trouvée par ce tour.
       await dire({ ...tour, ownerId: randomUUID(), arrete: true });
-      expect(ecrits).toEqual([{ id, text: "Envoyée." }]);
+      expect(ecrits).toEqual([{ id, text: "Envoyée.", at: tour.fini }]);
     } finally {
       await database.$client.close?.();
     }

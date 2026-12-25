@@ -68,6 +68,8 @@ export type TourDuNavigateur = {
   messages: HistoricRun["messages"];
   /** Les messages que le tour avait reçus : les autres sont les siens. */
   recus: ReadonlySet<string>;
+  /** L'heure de sa fin, pas celle de son écriture, qui peut attendre son tour. */
+  fini: Date;
   /** La personne a appuyé sur Stop. */
   arrete: boolean;
   enEchec: boolean;
@@ -866,12 +868,12 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const agent: unknown = request.agent;
     if (typeof agent === "object" && agent !== null) {
       this.#sent.set(agent, sent);
+      if (!isServerRun(request))
+        this.#duNavigateur.set(agent, request.input.runId);
     }
     // Une reprise serveur utilise sa continuation contrôlée. Un onglet
     // ancien peut en revanche remettre une copie antérieure à la protection.
     if (isServerRun(request)) return super.run(request);
-    if (typeof agent === "object" && agent !== null)
-      this.#duNavigateur.set(agent, request.input.runId);
     const scope =
       request.ownerId === undefined ? undefined : { ownerId: request.ownerId };
     const filtre = historiqueGrist(
@@ -1139,13 +1141,6 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     return super.connect(request).pipe(map(filtre.evenement));
   }
 
-  /** Attend que toutes les écritures en cours soient faites. Pour les tests et l'arrêt propre. */
-  async flush(): Promise<void> {
-    while (this.#queues.size > 0) {
-      await Promise.all([...this.#queues.values()]);
-    }
-  }
-
   /**
    * Escouade (#2202) : ce qu'il faut faire d'un tour du navigateur une fois rangé, page ouverte ou
    * non. Un tour du serveur n'y passe pas : ceux qui le lancent disent eux-mêmes sa fin.
@@ -1170,6 +1165,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
         ownerId: thread.ownerId,
         agentId: run.agentId,
         messages: duTour,
+        fini: new Date(),
         recus: new Set(this.#sent.get(agent)?.ids ?? []),
         arrete: stopRequested === true,
         enEchec: run.events.some((event) => event.type === EventType.RUN_ERROR),
@@ -1185,6 +1181,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       }).catch(() => {});
     };
     persisters.add(this.#auxToursDuNavigateur);
+  }
+
+  /** Attend que toutes les écritures en cours soient faites. Pour les tests et l'arrêt propre. */
+  async flush(): Promise<void> {
+    while (this.#queues.size > 0) {
+      await Promise.all([...this.#queues.values()]);
+    }
   }
 
   /** Détache ce runner de l'accroche du store. */

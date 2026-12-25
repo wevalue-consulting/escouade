@@ -1898,13 +1898,13 @@ const modelChoices = createModelChoices({
  * tours du serveur et dans le store du runtime pour un run du navigateur ; la base garde l'état
  * « travaille » de chaque fil pour les autres réplicas et entre deux exécutions.
  */
-const runsInThisProcess = (threadId: string) =>
-  durableRunner.locks.blocks(threadId, "") ||
-  ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
 // Escouade (#2202) : l'aperçu et le « Non lu » d'un tour lancé par une page, même fermée depuis.
 durableRunner.auxToursDuNavigateur(
   createApercuDuTour({ database, channels: channelStore, actorFor }),
 );
+const runsInThisProcess = (threadId: string) =>
+  durableRunner.locks.blocks(threadId, "") ||
+  ɵGLOBAL_STORE.peek(threadId)?.isRunning === true;
 const fileDAttente = createFileDAttente({
   database,
   running: runsInThisProcess,
