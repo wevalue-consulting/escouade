@@ -4895,7 +4895,8 @@ sombre dans ce navigateur, quel que soit le système, puis d'y revenir avec **Sy
 
 Au clavier, le bouton, le champ ou la ligne où vous êtes est entouré d'un anneau plein, bien visible
 en clair comme en sombre, y compris sur un champ signalé en erreur. En contraste élevé (couleurs
-forcées de Windows), il devient un contour aux couleurs de votre système.
+forcées de Windows), il devient un contour aux couleurs de votre système. Dans une liste ou une page de
+réglages, il se dessine à l'intérieur de la ligne (#2221).
 
 ## Changer d'écran au clavier
 
