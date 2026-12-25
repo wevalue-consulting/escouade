@@ -37,10 +37,8 @@ const placeDeLEtape = (
 function bornesDuPas(
   messages: readonly Message[],
   place: number,
-  essais: ReadonlySet<string> = new Set(),
 ): [debut: number, fin: number] {
-  const duPas = (message: Message | undefined) =>
-    message?.role === "assistant" && !essais.has(message.id);
+  const duPas = (message: Message | undefined) => message?.role === "assistant";
   let debut = place;
   let fin = place;
   while (duPas(messages[debut - 1])) debut -= 1;
@@ -235,7 +233,7 @@ function etapeALaFin(
   essais: ReadonlySet<string>,
 ): Message[] {
   const place = placeDeLEtape(messages, appels);
-  const [debut, fin] = bornesDuPas(messages, place, essais);
+  const [debut, fin] = bornesDuPas(messages, place);
   const suite = messages.slice(fin + 1);
   if (
     place === -1 ||
@@ -249,15 +247,25 @@ function etapeALaFin(
       .flatMap(appelsDe)
       .map(({ id }) => id),
   );
-  const deLEtape = (message: Message, index: number) =>
-    (index >= debut && index <= fin) ||
-    (index > fin && message.role === "tool" && siens.has(message.toolCallId));
-  const deLEssai = ({ id }: Message) => essais.has(id);
-  return [
-    ...messages.filter(
-      (message, index) => !deLEtape(message, index) && !deLEssai(message),
-    ),
-    ...messages.filter(deLEtape),
-    ...messages.filter(deLEssai),
-  ];
+  const desEssais = new Set(
+    messages
+      .filter(({ id }) => essais.has(id))
+      .flatMap(appelsDe)
+      .map(({ id }) => id),
+  );
+  /*
+   * Une réponse suit son appel, même si aucun essai ne l'a écrite : « Maybe run », que la relecture
+   * ajoute à une action coupée en route, a son propre identifiant. Celle d'un appel plus ancien au même
+   * identifiant retrouve ensuite le sien ({@link reponsesRapprochees}).
+   */
+  const rang = (message: Message, index: number) => {
+    if (essais.has(message.id)) return 2;
+    if (index >= debut && index <= fin) return 1;
+    if (message.role !== "tool") return 0;
+    if (index > fin && siens.has(message.toolCallId)) return 1;
+    return desEssais.has(message.toolCallId) ? 2 : 0;
+  };
+  return [0, 1, 2].flatMap((voulu) =>
+    messages.filter((message, index) => rang(message, index) === voulu),
+  );
 }

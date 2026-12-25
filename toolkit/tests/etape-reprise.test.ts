@@ -467,6 +467,104 @@ describe("un essai raté de la reprise", () => {
     );
   });
 
+  /*
+   * Coupé pendant qu'une écriture tourne : l'appel reste sans réponse dans le fil, et la relecture
+   * (`turnMessages`) lui en ajoute une, sous un identifiant qu'aucun essai n'a noté.
+   */
+  test.each([
+    ["avant la réponse à la carte", [...parole, c[0]], [c[0]]],
+    ["entre deux essais", [c[0], ...parole, ...d], [c[0], ...d]],
+  ])(
+    "une action coupée en route, la personne ayant écrit %s : la réponse suit son appel",
+    (_nom, suite, essais) => {
+      const instantane = [personne("u1"), etape("m", "a")];
+      // Une application : la relecture retire un appel sans réponse qui n'a rien pu écrire.
+      const ecriture = (message: Message): Message =>
+        message.role === "assistant" && message.toolCalls
+          ? {
+              ...message,
+              toolCalls: message.toolCalls.map((appel) => ({
+                ...appel,
+                function: {
+                  ...appel.function,
+                  name: "mcp__agenda__create_event",
+                },
+              })),
+            }
+          : message;
+      const { messages } = turnMessages({
+        seeded: [],
+        historicIds: new Set(),
+        turn: personne("inutile"),
+        continuation: {
+          ...reprise(instantane, "a"),
+          result: { content: "fait" },
+        },
+        stored: [
+          ...instantane,
+          reponse("a", "attente"),
+          ...suite.map(ecriture),
+        ],
+      });
+      expect(lire(messages, essais)).toEqual([
+        "u1",
+        ...ids(parole),
+        "m",
+        "resultat",
+        "e1",
+        "maybe-run:c",
+        ...ids(essais.slice(1)),
+      ]);
+    },
+  );
+
+  test("un appel d'avant qui a le même identifiant garde sa réponse", () => {
+    const avant = [etape("vieux", "c"), reponse("c", "r-vieux")];
+    expect(lire([...avant, ...pas, ...reponses, ...parole, ...c], c)).toEqual(
+      ids([
+        ...avant,
+        personne("u1"),
+        ...parole,
+        ...pas.slice(1),
+        ...reponses,
+        ...c,
+      ]),
+    );
+  });
+
+  test("un essai qui réemploie l'identifiant d'une action de la carte n'est pas lu deux fois", () => {
+    const encore = [etape("e1", "b"), reponse("b", "r-b2")];
+    expect(lire([...pas, ...reponses, ...parole, ...encore], encore)).toEqual(
+      ids([personne("u1"), ...parole, ...pas.slice(1), ...reponses, ...encore]),
+    );
+  });
+
+  test("un essai collé à l'étape de la carte n'en fait pas partie", () => {
+    const [mots, appel] = [dit("p"), etape("e1", "c")];
+    expect(
+      lire(
+        [...pas, mots, appel, ...reponses, reponse("c"), ...parole],
+        [mots, appel, reponse("c")],
+      ),
+    ).toEqual(
+      ids([
+        personne("u1"),
+        ...parole,
+        ...pas.slice(1),
+        ...reponses,
+        mots,
+        appel,
+        reponse("c"),
+      ]),
+    );
+  });
+
+  test("rien qu'un essai depuis la carte : l'ordre du fil reste", () => {
+    const consigne: Message = { id: "s", role: "system", content: "s" };
+    const fil = [...pas, ...reponses, consigne, ...c];
+    expect(lire(fil, c)).toEqual(ids(fil));
+  });
+
   test("les essais d'une autre reprise ne restent pas dans l'instantané suivant", () => {
     const props = avecLesEssais({ autre: 1 }, ["e1"]);
     expect(props).toEqual({ autre: 1, [ESSAI_PROP]: ["e1"] });
