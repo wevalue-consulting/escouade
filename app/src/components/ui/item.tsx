@@ -1,7 +1,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
-import type * as React from "react";
+import * as React from "react";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
@@ -33,8 +33,24 @@ function ItemSeparator({
   );
 }
 
+/**
+ * Escouade (#2221) : la rangée est un bouton. Un `<button>` n'admet que du texte et des éléments en
+ * ligne : ses parties se dessinent alors en `<span>`, avec les mêmes classes (RGAA 8.2).
+ */
+const DansUnBouton = React.createContext(false);
+
+/** `<span>` dans un bouton, sinon la balise habituelle. */
+function useBalise<Balise extends "div" | "p">(habituelle: Balise) {
+  return React.useContext(DansUnBouton) ? ("span" as Balise) : habituelle;
+}
+
+/*
+ * Escouade (#2221) : le focus se dessine en dedans, par un contour. Un anneau autour de la rangée était
+ * coupé par le cadre qui la contient (`PageRows`), et en thème sombre, seule dans son cadre, rien ne
+ * restait. Un contour se voit aussi en couleurs forcées, où une ombre disparaît (RGAA 10.7).
+ */
 const itemVariants = cva(
-  "group/item flex w-full flex-wrap items-center rounded-lg border dark:border-transparent text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [a]:transition-colors [a]:hover:bg-muted",
+  "group/item flex w-full flex-wrap items-center rounded-lg border dark:border-transparent text-sm transition-colors duration-100 outline-none focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid disabled:pointer-events-none disabled:opacity-50 [a]:transition-colors [a]:hover:bg-muted",
   {
     variants: {
       variant: {
@@ -66,7 +82,7 @@ function Item({
   render,
   ...props
 }: useRender.ComponentProps<"div"> & VariantProps<typeof itemVariants>) {
-  return useRender({
+  const rangee = useRender({
     defaultTagName: "div",
     props: mergeProps<"div">(
       {
@@ -81,6 +97,8 @@ function Item({
       size,
     },
   });
+  const bouton = React.isValidElement(render) && render.type === "button";
+  return bouton ? <DansUnBouton value={true}>{rangee}</DansUnBouton> : rangee;
 }
 
 const itemMediaVariants = cva(
@@ -106,8 +124,9 @@ function ItemMedia({
   variant = "default",
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof itemMediaVariants>) {
+  const Balise = useBalise("div");
   return (
-    <div
+    <Balise
       data-slot="item-media"
       data-variant={variant}
       className={cn(itemMediaVariants({ variant, className }))}
@@ -117,8 +136,9 @@ function ItemMedia({
 }
 
 function ItemContent({ className, ...props }: React.ComponentProps<"div">) {
+  const Balise = useBalise("div");
   return (
-    <div
+    <Balise
       data-slot="item-content"
       className={cn(
         "flex flex-1 flex-col gap-0.5 group-data-[size=xs]/item:gap-0 [&+[data-slot=item-content]]:flex-none",
@@ -130,8 +150,9 @@ function ItemContent({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
+  const Balise = useBalise("div");
   return (
-    <div
+    <Balise
       data-slot="item-title"
       className={cn(
         "line-clamp-1 flex w-fit items-center gap-2 text-sm leading-snug font-medium underline-offset-4",
@@ -143,8 +164,9 @@ function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
+  const Balise = useBalise("p");
   return (
-    <p
+    <Balise
       data-slot="item-description"
       className={cn(
         // A size below the title, so the two lines read as a label and its detail rather than two labels.
@@ -157,8 +179,9 @@ function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
 }
 
 function ItemActions({ className, ...props }: React.ComponentProps<"div">) {
+  const Balise = useBalise("div");
   return (
-    <div
+    <Balise
       data-slot="item-actions"
       className={cn("flex items-center gap-2", className)}
       {...props}
@@ -167,8 +190,9 @@ function ItemActions({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function ItemHeader({ className, ...props }: React.ComponentProps<"div">) {
+  const Balise = useBalise("div");
   return (
-    <div
+    <Balise
       data-slot="item-header"
       className={cn(
         "flex basis-full items-center justify-between gap-2",
@@ -180,8 +204,9 @@ function ItemHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function ItemFooter({ className, ...props }: React.ComponentProps<"div">) {
+  const Balise = useBalise("div");
   return (
-    <div
+    <Balise
       data-slot="item-footer"
       className={cn(
         "flex basis-full items-center justify-between gap-2",
