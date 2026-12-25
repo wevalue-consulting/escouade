@@ -9,6 +9,7 @@ import {
 import { callTool } from "../src/plugins/lasuite-drive";
 import { WINDOWS_1252_NOTE } from "../src/plugins/text-lines";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
+import { sansLeJour } from "./support/sans-le-jour";
 
 /**
  * Escouade (#1748) : une transcription SRT ou WebVTT rangée dans Fichiers, lue par `read_file`.
@@ -151,13 +152,13 @@ describe("Fichiers · une transcription SRT ou WebVTT lue par read_file (#1748)"
     const lu = await lire(SRT_SOUS_SON_TYPE);
     expect(lu.isError).toBe(false);
     expect(lu.text.endsWith(`\n\n${SRT.slice(0, -1)}`)).toBe(true);
-    expect(lu.note).toBe(NOTE_REPERES_FICHIER_SRT);
+    expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 
   test("un .srt typé text/plain porte la même note", async () => {
     const lu = await lire(SRT_EN_TEXTE);
     expect(lu.isError).toBe(false);
-    expect(lu.note).toBe(NOTE_REPERES_FICHIER_SRT);
+    expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 
   test("un .vtt typé text/vtt ou text/plain porte la note du WebVTT", async () => {
@@ -165,7 +166,7 @@ describe("Fichiers · une transcription SRT ou WebVTT lue par read_file (#1748)"
       const lu = await lire(id);
       expect(lu.isError).toBe(false);
       expect(lu.text.endsWith(`\n\n${VTT.slice(0, -1)}`)).toBe(true);
-      expect(lu.note).toBe(NOTE_REPERES_FICHIER_VTT);
+      expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_VTT);
     }
   });
 
@@ -222,7 +223,9 @@ describe("Fichiers · une transcription SRT ou WebVTT lue par read_file (#1748)"
     const lu = await lire(SRT_WINDOWS_1252);
     expect(lu.isError).toBe(false);
     expect(lu.text.endsWith(`\n\n${SRT.slice(0, -1)}`)).toBe(true);
-    expect(lu.note).toBe(`${WINDOWS_1252_NOTE}\n${NOTE_REPERES_FICHIER_SRT}`);
+    expect(sansLeJour(lu.note ?? "")).toBe(
+      `${WINDOWS_1252_NOTE}\n${NOTE_REPERES_FICHIER_SRT}`,
+    );
   });
 
   test("un vrai SRT en UTF-8 avec sa marque d'ordre se lit, sans la marque, avec la note des repères", async () => {
@@ -230,6 +233,6 @@ describe("Fichiers · une transcription SRT ou WebVTT lue par read_file (#1748)"
     expect(lu.isError).toBe(false);
     expect(lu.text.endsWith(`\n\n${SRT.slice(0, -1)}`)).toBe(true);
     expect(lu.text).not.toContain("﻿");
-    expect(lu.note).toBe(NOTE_REPERES_FICHIER_SRT);
+    expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 });

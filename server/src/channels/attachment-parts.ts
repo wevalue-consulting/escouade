@@ -33,10 +33,14 @@ import {
 import { restrictionNote } from "../documents/restriction-modification";
 import { decodeTextFile, WINDOWS_1252_NOTE } from "../plugins/text-lines";
 import { markUntrusted } from "../untrusted-content";
-import { avecLaNoteTranscripts } from "./export-transcripts";
+import {
+  avecLaNoteTranscripts,
+  NOTE_EXPORT_TRANSCRIPTS,
+} from "./export-transcripts";
+import { noteDuJour } from "./jour-de-la-reunion";
 import { cachedOfficeText, officeTextFor } from "./office-attachments";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
-import { avecLaNoteDesReperes } from "./reperes-transcription";
+import { avecLaNoteDesReperes, noteDesReperes } from "./reperes-transcription";
 import { oneLine } from "./text";
 import { avecLesTrous } from "./trous-transcription";
 
@@ -858,7 +862,13 @@ async function resolvePart(
     );
     // Escouade (#1737) : un SRT ou un WebVTT dit enfin, après toutes les autres notes, que ses
     // repères sont des temps écoulés depuis le début de l'enregistrement, pas des heures.
-    const note = avecLaNoteDesReperes(attachment.mimeType, notes);
+    const reperes = avecLaNoteDesReperes(attachment.mimeType, notes);
+    // Escouade (#1973) : puis le jour de la réunion, ou qu'il n'est pas connu.
+    const note =
+      noteDesReperes(attachment.mimeType) ||
+      notes?.includes(NOTE_EXPORT_TRANSCRIPTS)
+        ? `${reperes}\n${noteDuJour(attachment.name, text)}`
+        : reperes;
     return {
       type: "text",
       // L'en-tête par lequel la règle de la lecture web reconnaît un fichier joint (`outside-content.ts`).

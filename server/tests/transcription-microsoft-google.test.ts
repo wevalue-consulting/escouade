@@ -8,6 +8,7 @@ import {
 import { callTool as callGoogle } from "../src/plugins/google-drive-rest";
 import { callTool as callGraph } from "../src/plugins/microsoft-graph";
 import { type FakeFile, startFakeMicrosoft } from "./support/fake-microsoft";
+import { sansLeJour } from "./support/sans-le-jour";
 
 /**
  * Escouade (#1761) : une transcription SRT ou WebVTT rangée dans OneDrive, SharePoint ou Google
@@ -132,15 +133,15 @@ describe("Microsoft 365 · une transcription SRT ou WebVTT lue par read_file (#1
     const lu = await lireGraph("01SRT");
     expect(lu.isError).toBe(false);
     expect(lu.text).toBe(`comite.srt\n\n${SRT.slice(0, -1)}`);
-    expect(lu.note).toBe(NOTE_REPERES_FICHIER_SRT);
+    expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 
   test("un .vtt typé text/vtt porte la note du WebVTT, un .srt typé text/plain celle du SRT", async () => {
     const vtt = await lireGraph("01VTT");
     expect(vtt.isError).toBe(false);
-    expect(vtt.note).toBe(NOTE_REPERES_FICHIER_VTT);
+    expect(sansLeJour(vtt.note ?? "")).toBe(NOTE_REPERES_FICHIER_VTT);
     const srt = await lireGraph("01SRTTEXTE");
-    expect(srt.note).toBe(NOTE_REPERES_FICHIER_SRT);
+    expect(sansLeJour(srt.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 
   test("un .txt aux lignes de repères reste un texte, sans note", async () => {
@@ -166,13 +167,13 @@ describe("Google Drive · une transcription SRT ou WebVTT lue par read_file_cont
     const lu = await lireGoogle("comite.srt", "application/x-subrip", SRT);
     expect(lu.isError).toBe(false);
     expect(lu.text).toBe(`comite.srt\n\n${SRT.slice(0, -1)}`);
-    expect(lu.note).toBe(NOTE_REPERES_FICHIER_SRT);
+    expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_SRT);
   });
 
   test("un .vtt typé text/vtt porte la note du WebVTT", async () => {
     const lu = await lireGoogle("littoral.vtt", "text/vtt", VTT);
     expect(lu.isError).toBe(false);
-    expect(lu.note).toBe(NOTE_REPERES_FICHIER_VTT);
+    expect(sansLeJour(lu.note ?? "")).toBe(NOTE_REPERES_FICHIER_VTT);
   });
 
   test("un .txt aux lignes de repères reste un texte, sans note", async () => {

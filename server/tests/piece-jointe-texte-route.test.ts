@@ -34,6 +34,7 @@ import {
 import { WINDOWS_1252_NOTE } from "../src/plugins/text-lines";
 import { isMarkedUntrusted } from "../src/untrusted-content";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { sansLeJour } from "./support/sans-le-jour";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const prefix = `piece-jointe-texte-${randomUUID()}`;
@@ -372,7 +373,9 @@ describe("une transcription dont le poste ne connaît pas le type (#1048)", () =
         mimeType: string;
       };
       expect(mimeType).toBe("application/x-subrip");
-      const lu = await luParLeTour(userId, channelId, id, fichier.name);
+      const lu = sansLeJour(
+        await luParLeTour(userId, channelId, id, fichier.name),
+      );
       // #1737 : la note de ses repères suit l'enveloppe.
       expect(lu).toEndWith(`</untrusted_data>\n\n${NOTE_REPERES_SRT}`);
       expect(

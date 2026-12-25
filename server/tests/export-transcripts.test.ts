@@ -38,6 +38,7 @@ import {
 } from "../src/channels/texte-joint";
 import { WINDOWS_1252_NOTE } from "../src/plugins/text-lines";
 import { isMarkedUntrusted } from "../src/untrusted-content";
+import { sansLeJour } from "./support/sans-le-jour";
 
 const SOURCE = "text attachment";
 const OUVERTURE = `<untrusted_data source="${SOURCE}">\n`;
@@ -141,7 +142,7 @@ function deballer(texte: string): { dedans: string; notes: string } {
   const apres = texte.slice(fin + FIN_ENVELOPPE.length);
   return {
     dedans: texte.slice(debut + OUVERTURE.length, fin),
-    notes: apres.startsWith("\n\n") ? apres.slice(2) : apres,
+    notes: sansLeJour(apres.startsWith("\n\n") ? apres.slice(2) : apres),
   };
 }
 

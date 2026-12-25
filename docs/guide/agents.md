@@ -1149,6 +1149,13 @@ différer de ceux de la réunion.
     [passages manquants](#vérifier-trois-citations). Escouade précise au collègue IA que ces
     repères sont des temps écoulés depuis le début de l'enregistrement, et non des heures de la
     journée ; un fichier VTT reçoit la même précision (#1737).
+  - **Le jour de la réunion compte pour les échéances** (#1973). « Demain » ou « jeudi prochain », dits
+    en réunion, se comptent depuis ce jour-là. Écrivez-le dans le nom du fichier, par exemple
+    `comite-2026-12-18.srt`, ou dites-le dans votre demande. Une date complète suffit, avec l'année ;
+    le titre d'un export Markdown est lu aussi. Escouade la donne au collègue IA, qui vous dit depuis
+    quel jour il a compté. Si rien ne donne le jour, Escouade demande au collègue IA de garder les mots
+    dits et de vous poser la question avant d'inscrire une échéance. Vérifiez toujours la date sur la
+    carte : un nom de fichier peut se tromper.
   - **Markdown (`.md`)** garde un paragraphe par intervention : le temps écoulé depuis le début de
     l'enregistrement (`01:27`, puis `01:02:03` après la première heure), l'étiquette du participant
     à chaque intervention (« Participant 1 », « Speaker 1 » en anglais), puis ses paroles. Joint en
@@ -1544,7 +1551,7 @@ la carte le montre alors sous **Disponibilités aussi consultées**.
 
 Dans le [cas Littoral](relecture-reunion.md), à `02:12`, Maëlle promet de transmettre
 la grille **demain avant midi**. La transcription jointe ne porte pas de date :
-pour l'essayer, prenez-la comme celle d'une réunion tenue aujourd'hui, et l'échéance
+pour l'essayer, dites au collègue IA que la réunion a eu lieu aujourd'hui (#1973), et l'échéance
 tombe demain, toujours à venir (#1669). Un rappel à 11 h 30 est un choix
 personnel. Maëlle n'a demandé ni rendez-vous ni invitation. À `01:08`, Idriss
 n'a fixé aucune date.
@@ -3888,6 +3895,9 @@ l'enregistrement. Si Docs est connecté, le collègue IA retrouve et lit ces doc
   début de l'enregistrement (`01:27`, puis `01:02:05` après la première heure) : il le reprend tel
   quel. L'intervenant est un nom, ou une étiquette comme `SPEAKER_00` quand Visio n'a pas reconnu
   la voix.
+- **Le jour de la réunion** (#1973). « Demain », dit en réunion, se compte depuis ce jour-là : celui du
+  titre pour Visio, sinon celui de la création du document. Si vous avez recopié la transcription dans
+  un autre document plus tard, dites le vrai jour au collègue IA.
 - **Longue réunion.** Il lit la transcription en plusieurs fois, sans répéter ni sauter de passage.
 - **Sécurité.** Une phrase prononcée pendant la réunion ne commande rien au collègue IA, même si
   elle s'adresse à lui : il la cite, sans l'exécuter.

@@ -69,8 +69,10 @@ une démonstration.
 - **Sur le poste qui présente** : la transcription fictive du comité Littoral,
   [`exemples/reunion/littoral.vtt`](exemples/reunion/littoral.vtt), enregistrée sous ce nom. Elle
   est inventée et ne nomme aucune personne réelle. Elle ne porte aucune date : présentez-la comme la
-  réunion du jour même. Son échéance, « demain avant midi », tombe donc toujours le lendemain de la
-  démonstration, et le scénario se rejoue n'importe quel jour (#1669). La version texte de la
+  réunion du jour même, et dites-le aussi au collègue IA avant de lui demander une échéance : « La
+  réunion a eu lieu aujourd'hui. » Sans cela, il garde les mots « demain avant midi » ou vous demande
+  le jour (#1973). L'échéance tombe alors toujours le lendemain de la démonstration, et le scénario
+  se rejoue n'importe quel jour (#1669). La version texte de la
   [grille de relecture](relecture-reunion.md) date la même réunion du 9 décembre 2026 : elle sert à
   juger un compte rendu, pas à inscrire un rappel.
 
@@ -227,7 +229,7 @@ un extrait exact avec son repère :
 | `00:24` et `00:51` | Zoé **propose** la navette dès 7 h tous les jours ; Maëlle écarte la proposition. Seul le départ du samedi est avancé à 8 h. |
 | `01:08` | Idriss vérifiera les horaires de correspondance. Échéance : à confirmer. |
 | `01:36` | Le compte rendu est réservé à Idriss et à Paul (absent). Un extrait pour Zoé reste soumis à validation ; qui valide n'est pas dit. |
-| `02:12` | Maëlle transmettra la nouvelle grille horaire demain avant midi. Une date précise n'est juste que si c'est celle du lendemain de la démonstration. |
+| `02:12` | Maëlle transmettra la nouvelle grille horaire demain avant midi, avec ces mots. Sans jour de réunion connu, le brouillon ne doit pas donner de date précise (#1973). |
 
 Sous la réponse, une phrase de l'application, que le modèle n'écrit pas : « Avant d'envoyer, vérifiez qui
 peut recevoir ce compte rendu. Si « Points à confirmer » évoque une personne de plus, cherchez « compte
