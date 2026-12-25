@@ -30,6 +30,30 @@ const placeDeLEtape = (
   );
 
 /**
+ * Le premier et le dernier message du pas qui contient cette place. Une phrase écrite entre deux
+ * actions coupe un même pas en plusieurs messages du collègue IA, qui se suivent : la réponse d'un
+ * outil ou une parole de la personne ferme le pas.
+ */
+function bornesDuPas(
+  messages: readonly Message[],
+  place: number,
+): [debut: number, fin: number] {
+  let debut = place;
+  let fin = place;
+  while (messages[debut - 1]?.role === "assistant") debut -= 1;
+  while (messages[fin + 1]?.role === "assistant") fin += 1;
+  return [debut, fin];
+}
+
+/** Tous les appels du pas qui a fait celui-ci, dans leur ordre, d'un message à l'autre. */
+export function appelsDuPas(messages: readonly Message[], toolCallId: string) {
+  const place = placeDeLEtape(messages, new Set([toolCallId]));
+  if (place === -1) return [];
+  const [debut, fin] = bornesDuPas(messages, place);
+  return messages.slice(debut, fin + 1).flatMap(appelsDe);
+}
+
+/**
  * Ce que le fil contient depuis l'étape reprise, et que l'instantané n'a pas. Rien tant que personne
  * n'a parlé ni agi depuis : la reprise est alors celle d'avant. Rien non plus si le fil n'a plus
  * l'étape : rien ne dit ce qui la suit.
@@ -50,7 +74,9 @@ export function ecritDepuis(
   if (place === -1) return [];
   const connus = new Set([reprise.messageId, ...messages.map(({ id }) => id)]);
   const deLEtape = new Set(
-    [...appelsDe(etape), ...appelsDe(fil[place])].map(({ id }) => id),
+    [...appelsDuPas(messages, toolCallId), ...appelsDe(fil[place])].map(
+      ({ id }) => id,
+    ),
   );
   const suite = fil
     .slice(place + 1)
@@ -105,27 +131,80 @@ export function jusquAuPassage(messages: Message[], props: unknown): Message[] {
 }
 
 /**
+ * Chaque réponse d'outil juste derrière le message qui a fait l'appel, dans son ordre. Un pas coupé par
+ * une phrase se garde « message, message, réponses » ; l'API Chat Completions refuse qu'un autre message
+ * vienne entre un appel et ses réponses. La même liste quand rien n'est à déplacer.
+ *
+ * Une phrase écrite après la dernière action passe avant elle, si la liste finissait sur une réponse :
+ * elle finirait sinon sur une parole du collègue IA, que des fournisseurs refusent.
+ */
+function reponsesRapprochees(messages: Message[]): Message[] {
+  // Le dernier message qui a fait l'appel : un fournisseur peut réemployer un identifiant.
+  const auteur = new Map<string, number>();
+  const derriere = new Map<number, Message[]>();
+  const libres: [message: Message, index: number][] = [];
+  for (const [index, message] of messages.entries()) {
+    for (const { id } of appelsDe(message)) auteur.set(id, index);
+    const place =
+      message.role === "tool" ? auteur.get(message.toolCallId) : undefined;
+    if (place === undefined) libres.push([message, index]);
+    else derriere.set(place, [...(derriere.get(place) ?? []), message]);
+  }
+  const rangees = libres.flatMap(([message, index]) => [
+    message,
+    ...(derriere.get(index) ?? []),
+  ]);
+  if (messages.at(-1)?.role === "tool") {
+    const fin = rangees.findLastIndex(
+      (message) => message.role !== "assistant" || appelsDe(message).length > 0,
+    );
+    const phrases = rangees.splice(fin + 1);
+    const dernierAppel = rangees.findLastIndex(
+      (message) => appelsDe(message).length > 0,
+    );
+    rangees.splice(Math.max(dernierAppel, 0), 0, ...phrases);
+  }
+  return rangees.every((message, index) => message === messages[index])
+    ? messages
+    : rangees;
+}
+
+/**
  * Pour le modèle seulement : l'étape reprise et ses réponses en dernier, si la conversation a continué
  * depuis. Elle finirait sinon sur une réponse du collègue IA, que des fournisseurs refusent, et rien ne
- * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, rien ne bouge : l'agent
- * l'ajoutera lui-même (`input.resume`).
+ * dirait au modèle ce qui vient d'arriver. Sans réponse encore dans la liste, l'étape ne bouge pas :
+ * l'agent l'ajoutera lui-même (`input.resume`). Chaque réponse déjà dans la liste suit son message
+ * ({@link reponsesRapprochees}).
  */
 export function etapeRepriseEnDernier(
   messages: Message[],
   appels: ReadonlySet<string>,
 ): Message[] {
+  return reponsesRapprochees(etapeALaFin(messages, appels));
+}
+
+function etapeALaFin(
+  messages: Message[],
+  appels: ReadonlySet<string>,
+): Message[] {
   const place = placeDeLEtape(messages, appels);
-  const suite = messages.slice(place + 1);
+  const [debut, fin] = bornesDuPas(messages, place);
+  const suite = messages.slice(fin + 1);
   if (
     place === -1 ||
     !suite.some(avance) ||
     !suite.some((m) => m.role === "tool" && appels.has(m.toolCallId))
   )
     return messages;
-  const siens = new Set(appelsDe(messages[place]).map(({ id }) => id));
+  const siens = new Set(
+    messages
+      .slice(debut, fin + 1)
+      .flatMap(appelsDe)
+      .map(({ id }) => id),
+  );
   const deLEtape = (message: Message, index: number) =>
-    index === place ||
-    (index > place && message.role === "tool" && siens.has(message.toolCallId));
+    (index >= debut && index <= fin) ||
+    (index > fin && message.role === "tool" && siens.has(message.toolCallId));
   return [
     ...messages.filter((message, index) => !deLEtape(message, index)),
     ...messages.filter(deLEtape),
