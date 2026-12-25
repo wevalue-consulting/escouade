@@ -157,7 +157,9 @@ describe("#2239 : retirer révoque les comptes connectés, rétablir ne les rend
     expect(description).toContain("n'a plus accès à ses comptes");
     expect(description).toContain("tâches programmées sont mises en pause");
     expect(description).toContain("conversations sont conservées");
-    expect(description).toContain("sans rien remettre en marche");
+    expect(description).toContain(
+      "il faudra reconnecter ses comptes et réactiver ses tâches programmées",
+    );
     expect(writes).toEqual([]);
 
     // Le geste sans suite prend le focus : une touche Entrée de trop ne retire personne.

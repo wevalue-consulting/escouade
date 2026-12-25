@@ -413,8 +413,8 @@ function PeoplePage() {
               )}
               <span className="mt-2 block text-foreground">
                 {t(
-                  "« Rétablir » la laissera entrer de nouveau, sans rien remettre en marche : il faudra reconnecter ses comptes et réactiver ses tâches.",
-                  "“Restore” lets them back in but turns nothing back on: their accounts have to be connected again, and their tasks turned back on.",
+                  "« Rétablir » la laissera entrer de nouveau, mais il faudra reconnecter ses comptes et réactiver ses tâches programmées.",
+                  "“Restore” lets them back in, but their accounts have to be connected again and their scheduled tasks turned back on.",
                 )}
               </span>
             </DialogDescription>
