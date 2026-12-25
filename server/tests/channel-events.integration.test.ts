@@ -351,11 +351,17 @@ describe("channel activity delivery", () => {
         at: asked,
         text: "Sort my receipts\nfrom March",
       });
-      await store.recordActivity(owner, channel.id, {
-        agentId: profile.id,
-        at: new Date(asked.getTime() + 1000),
-        text: "\n\nCategorized **three** expenses.\n\nThe receipts are in [Drive](https://drive.example.test/march).",
-      });
+      await store.recordActivity(
+        owner,
+        channel.id,
+        {
+          agentId: profile.id,
+          at: new Date(asked.getTime() + 1000),
+          text: "\n\nCategorized **three** expenses.\n\nThe receipts are in [Drive](https://drive.example.test/march).",
+        },
+        // Escouade (#2202) : l'annonce nomme le tour, que la page qui l'a lancé reconnaît.
+        { id: "tour:r1", tour: "r1" },
+      );
       await within5s(replied);
     } finally {
       await listener.stop();
@@ -369,6 +375,7 @@ describe("channel activity delivery", () => {
     expect(bot).toMatchObject({
       lastMessage: "Categorized three expenses. The receipts are in Drive.",
       firstLine: "Categorized three expenses.",
+      tour: "r1",
     });
   });
 });

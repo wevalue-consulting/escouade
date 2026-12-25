@@ -1,6 +1,14 @@
-import type { Message } from "@ag-ui/core";
-import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
-import { t } from "@/lib/i18n";
+/** Ce qui est lu d'un message (`@ag-ui/core`), que ce paquet n'importe pas. */
+type ToolCall = {
+  id: string;
+  function?: { name?: unknown; arguments?: unknown };
+};
+type Message = {
+  id: string;
+  role: string;
+  content?: unknown;
+  toolCalls?: ToolCall[];
+};
 
 /**
  * What a turn told the person, as one line for the roster: the conversation's last line, and the
@@ -28,29 +36,30 @@ const GENERATE_SANDBOXED_UI = "generateSandboxedUi";
  */
 const RENDER_UI = "render_ui";
 
-/** The line for a drawing whose title can't be read. */
-export const DREW_SOMETHING = t(
-  "Ouvrez la conversation pour voir ce qu'il a dessiné.",
-  "Open the conversation to see what it drew.",
-);
-
-type ToolCall = NonNullable<
-  Extract<Message, { role: "assistant" }>["toolCalls"]
->[number];
+/**
+ * Escouade (#2202) : ce que l'appelant sait des composants. La page a la galerie et la langue de
+ * l'interface ; le serveur, le registre des composants. Le choix, lui, est le même des deux côtés.
+ */
+export type Dessins = {
+  /** Le titre d'un composant connu par son nom, ou `null` s'il pose une question à la personne. */
+  titreDe(name: string): string | null | undefined;
+  /** Le titre d'une interface écrite en HTML : la page sait la lire sans l'exécuter, pas le serveur. */
+  titreDuHtml?(html: string): string | null;
+  /** La ligne d'un dessin sans titre lisible. */
+  sansTitre: string;
+};
 
 /**
  * The turn's newest words, or else its newest drawing. `before` is every message the conversation
- * held when the turn began; `authored` names the components this deployment's people wrote, which
- * a Bot draws as tools of those names.
+ * held when the turn began.
  */
 export function runReply(
   messages: readonly Message[],
   before: ReadonlySet<string>,
-  authored: ReadonlySet<string> = new Set(),
+  dessins: Dessins,
 ): RunReply | null {
   const fresh = messages.filter(
-    (message): message is Extract<Message, { role: "assistant" }> =>
-      message.role === "assistant" && !before.has(message.id),
+    (message) => message.role === "assistant" && !before.has(message.id),
   );
   const said = fresh.findLast(
     (message) =>
@@ -60,7 +69,7 @@ export function runReply(
   for (const message of fresh.toReversed()) {
     const calls = Array.isArray(message.toolCalls) ? message.toolCalls : [];
     for (const call of calls.toReversed()) {
-      const text = drawnLine(call, authored);
+      const text = drawnLine(call, dessins);
       if (text !== null) return { id: call.id, text };
     }
   }
@@ -70,19 +79,21 @@ export function runReply(
 /** What one call drew, as a line, or null when the call drew nothing a person reads as a reply. */
 function drawnLine(
   call: ToolCall | undefined,
-  authored: ReadonlySet<string>,
+  dessins: Dessins,
 ): string | null {
   const name = call?.function?.name;
   if (typeof name !== "string") return null;
   const args = argumentsOf(call?.function?.arguments);
   if (name === GENERATE_SANDBOXED_UI)
-    return headingOf(args.html) ?? DREW_SOMETHING;
-  if (name === RENDER_UI) return surfaceLine(args.operations);
-  const component = GALLERY_COMPONENTS.find((each) => each.name === name);
+    return (
+      (typeof args.html === "string" && dessins.titreDuHtml?.(args.html)) ||
+      dessins.sansTitre
+    );
+  if (name === RENDER_UI)
+    return surfaceLine(args.operations, dessins.sansTitre);
   // A decision asks the person something. That turn is waiting on them, and says so itself.
-  if (component && component.kind !== "decision")
-    return titleOf(args) ?? component.title;
-  if (authored.has(name)) return titleOf(args) ?? DREW_SOMETHING;
+  const titre = dessins.titreDe(name);
+  if (typeof titre === "string") return titleOf(args) ?? titre;
   return null;
 }
 
@@ -112,7 +123,7 @@ function argumentsOf(raw: unknown): Record<string, unknown> {
  * they are shown, from `root` down. A model sometimes sends the operations as one JSON string, which
  * the runtime reads too.
  */
-function surfaceLine(raw: unknown): string | null {
+function surfaceLine(raw: unknown, sansTitre: string): string | null {
   const operations = typeof raw === "string" ? parsed(raw) : raw;
   if (!Array.isArray(operations)) return null;
   const drawing = operations
@@ -143,7 +154,7 @@ function surfaceLine(raw: unknown): string | null {
     .filter((component) => component.component === "Text")
     .map(words)
     .find((line) => line !== null);
-  return heading ?? text ?? DREW_SOMETHING;
+  return heading ?? text ?? sansTitre;
 }
 
 /** The components from `root` down, each child in its place, then any that nothing places. */
@@ -188,17 +199,4 @@ function oneLine(text: string | null | undefined): string | null {
 
 function titleOf(args: Record<string, unknown>): string | null {
   return typeof args.title === "string" ? oneLine(args.title) : null;
-}
-
-/**
- * The first heading of an interface the Bot wrote, read from its markup without running any of it:
- * a document `DOMParser` makes is inert, so its scripts never run and its images never load.
- */
-function headingOf(html: unknown): string | null {
-  if (typeof html !== "string" || html.trim() === "") return null;
-  const page = new DOMParser().parseFromString(html, "text/html");
-  return (
-    oneLine(page.querySelector("h1, h2, h3")?.textContent) ??
-    oneLine(page.querySelector("title")?.textContent)
-  );
 }

@@ -76,7 +76,6 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
-import { runReply } from "@/lib/channels/run-reply";
 import { isSubject } from "@/lib/channels/sujet";
 import {
   onTurnFinishedAway,
@@ -125,7 +124,6 @@ import { t } from "@/lib/i18n";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useConversationModel } from "@/lib/models/run-model";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
-import { publishedSandboxedQueryOptions } from "@/lib/sandboxed/queries";
 import {
   askChannelAgent,
   messageText,
@@ -199,6 +197,8 @@ type ChannelActivitySignature = {
   agentId: string;
   at: string;
   text: string;
+  /** Escouade (#2202) : le tour qui l'a dit, quand l'annonce le nomme. */
+  tour?: string;
 };
 
 function sameActivity(
@@ -434,6 +434,9 @@ function moreCalls(live: ToolCalls, stored: ToolCalls): ToolCalls {
   return stored.length > calls.length || longer ? stored : undefined;
 }
 
+/** Escouade (#2202) : après une relance dont le serveur n'annonce rien (un tour muet, une panne). */
+const RETRY_PULL_AFTER_MS = 10_000;
+
 /** How long a read-back waits before each read of the stored thread. */
 const READ_BACK_DELAYS_MS = [250, 750, 1500, 3000];
 
@@ -598,15 +601,6 @@ function describeAttachments(attachments: readonly Attachment[]): string {
   return t(
     `A envoyé ${attachments.length} pièces jointes`,
     `Sent ${attachments.length} attachments`,
-  );
-}
-
-/** The components this deployment's people wrote, which a Bot draws as tools of those names. */
-function authoredComponents(): ReadonlySet<string> {
-  return new Set(
-    (
-      queryClient.getQueryData(publishedSandboxedQueryOptions().queryKey) ?? []
-    ).map((component) => component.name),
   );
 }
 
@@ -779,6 +773,31 @@ export function ChannelChat({
   const [stoppedByPerson, setStoppedByPerson] = useState(false);
   // Mount reads and Bot refreshes share one ordering: only the newest read owns the notice.
   const historyReadVersion = useRef(0);
+  /**
+   * Escouade (#2202) : les tours de cette page qu'elle a reçus jusqu'au bout, ou qu'on y a arrêtés. Le
+   * serveur écrit leur réponse dans la barre et nomme le tour : la page l'a déjà, et ne relit pas la
+   * conversation pour elle. Un tour coupé par le réseau n'y est pas : sa réponse est à relire.
+   */
+  const ownRuns = useRef(new Set<string>());
+  /** Le dernier tour parti d'ici. */
+  const lastRun = useRef<string | null>(null);
+  /** Un « Réessayer » en cours, ou que le serveur range : aucune relecture ne remet la réponse qu'il vient de couper. */
+  const retrying = useRef(false);
+  const retryEnding = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Le serveur a rangé le nouveau tour, ou rien ne l'annoncera : la relecture suspendue est faite. */
+  const endRetry = useCallback(() => {
+    clearTimeout(retryEnding.current);
+    retrying.current = false;
+    if (!missedPull.current) return;
+    missedPull.current = false;
+    pullHistoryRef.current?.();
+  }, []);
+  /** Le tour de cette relance, une fois parti. */
+  const retryRun = useRef<string | null>(null);
+  /** Une relecture est en route. */
+  const pulling = useRef(false);
+  /** Une relecture demandée ou coupée par la relance, à faire après elle. */
+  const missedPull = useRef(false);
   useEffect(() => {
     if (isReady) openReadyGate.current();
   }, [isReady]);
@@ -945,6 +964,7 @@ export function ChannelChat({
         agentId: summary.lastMessageAgentId,
         at: summary.lastMessageAt,
         text: summary.lastMessage,
+        tour: summary.tour,
       };
     };
 
@@ -952,10 +972,19 @@ export function ChannelChat({
     let lastSeen = initialActivity;
     let cancelled = false;
 
+    const isOwnTurn = ({ tour }: ChannelActivitySignature) =>
+      tour !== undefined && ownRuns.current.has(tour);
+
     const pull = () => {
+      // La relance a coupé une réponse que la base garde jusqu'à la fin du nouveau tour (#2202).
+      if (retrying.current) {
+        missedPull.current = true;
+        return;
+      }
       const version = ++historyReadVersion.current;
       const isCurrent = () =>
         !cancelled && version === historyReadVersion.current;
+      pulling.current = true;
       void (async () => {
         /*
          * NOT BEFORE THE JOIN HAS REPLAYED THE THREAD. The join (above) rebuilds the transcript by
@@ -1002,16 +1031,33 @@ export function ChannelChat({
           current.setMessages(messages);
           return;
         }
-      })();
+      })().finally(() => {
+        if (version === historyReadVersion.current) pulling.current = false;
+      });
+    };
+
+    const hear = (activity: ChannelActivitySignature) => {
+      if (cancelled || isOwnTurn(activity)) return;
+      // L'annonce a devancé la fin du flux : lire maintenant doublerait les mots qui arrivent encore.
+      if (activity.tour === lastRun.current && turnsRef.current > 0) {
+        setTimeout(() => hear(activity), 500);
+        return;
+      }
+      setBotLinesHeard((heard) => heard + 1);
+      pull();
     };
 
     const unsubscribe = queryClient.getQueryCache().subscribe(() => {
       const activity = authoredActivity();
       if (activity && !sameActivity(activity, lastSeen)) {
         lastSeen = activity;
-        if (sameActivity(selfReportedBotActivity.current, activity)) return;
-        setBotLinesHeard((heard) => heard + 1);
-        pull();
+        if (
+          retrying.current &&
+          activity.tour !== undefined &&
+          activity.tour === retryRun.current
+        )
+          endRetry();
+        hear(activity);
       }
     });
     /*
@@ -1022,11 +1068,7 @@ export function ChannelChat({
     pullHistoryRef.current = pull;
     void (async () => {
       await joinGatePromise;
-      if (
-        !cancelled &&
-        initialActivity &&
-        !sameActivity(selfReportedBotActivity.current, initialActivity)
-      ) {
+      if (!cancelled && initialActivity && !isOwnTurn(initialActivity)) {
         pull();
       }
     })();
@@ -1042,6 +1084,7 @@ export function ChannelChat({
     joinGatePromise,
     joinedPromise,
     runtimeAgentId,
+    endRetry,
   ]);
 
   // Tool calls from this conversation act on this coworker's own computer.
@@ -1135,9 +1178,6 @@ export function ChannelChat({
   const streamBroke = useRef(false);
   /** Escouade (#599) : le serveur a refusé la relance de ce tour, le collègue IA ayant déjà agi. */
   const redoRefused = useRef(false);
-  const assistantMessagesBeforeRun = useRef<Set<string>>(new Set());
-  /** The reply this turn last told the roster about, so a later run of the turn says only what's new. */
-  const reportedReply = useRef<string | null>(null);
 
   /*
    * TWO DIFFERENT FACTS ABOUT ONE TURN, AND NEITHER OF THEM IS `agent.isRunning`.
@@ -1247,31 +1287,23 @@ export function ChannelChat({
   }, [turn.working]);
 
   /**
-   * Tell the roster what was just said. Failures here must not block the conversation.
+   * Tell the roster what the person just said. Failures here must not block the conversation.
    */
   const recordActivity = useMutation(recordChannelActivityMutationOptions());
-  const selfReportedBotActivity = useRef<ChannelActivitySignature | null>(null);
-
-  const report = (text: string, agentId: string | null, queued = false) => {
+  const report = (text: string, queued = false) => {
     // #1101 : un dernier fragment peut rafraîchir la mutation après reconnexion.
     // Les mots du tour restent ceux de la session qui a ouvert cette vue.
     if (session !== outboxSession()) return;
     const trimmed = text.trim();
     if (!trimmed) return;
-    const at = new Date().toISOString();
-    if (agentId !== null) {
-      selfReportedBotActivity.current = { agentId, at, text: trimmed };
-    }
     recordActivity.mutate({
-      agentId,
-      at,
+      agentId: null,
+      at: new Date().toISOString(),
       channelId: channel.id,
       text: trimmed,
       ...(queued ? { queued } : {}),
     });
   };
-  const reportRef = useRef(report);
-  reportRef.current = report;
 
   /**
    * Read a run whose stream broke here back from the stored thread, and say whether it was there.
@@ -1301,18 +1333,6 @@ export function ChannelChat({
         return true;
     }
     return false;
-  };
-
-  /** The reply a read-back put right, for the roster, as a run's end would have told it. */
-  const reportReadBack = (target: typeof agent) => {
-    const reply = runReply(
-      target.messages,
-      assistantMessagesBeforeRun.current,
-      authoredComponents(),
-    );
-    if (!reply || reply.id === reportedReply.current) return;
-    reportedReply.current = reply.id;
-    reportRef.current(reply.text, runtimeAgentId);
   };
 
   /**
@@ -1464,12 +1484,6 @@ export function ChannelChat({
           carriesDraft(request.content, draft),
         );
     }
-    reportedReply.current = null;
-    assistantMessagesBeforeRun.current = new Set(
-      target.messages
-        .filter((message) => message.role === "assistant")
-        .map((message) => message.id),
-    );
     awaitingReply.current = true;
 
     /*
@@ -1502,7 +1516,7 @@ export function ChannelChat({
       };
       added = request.id;
       target.addMessage(request);
-      report(trimmed || describeAttachments(attachments), null, queued);
+      report(trimmed || describeAttachments(attachments), queued);
     }
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
@@ -1532,13 +1546,19 @@ export function ChannelChat({
      */
     let failedAway = false;
     const watching = target.subscribe({
-      onRunInitialized: () => {
+      onRunInitialized: ({ input }) => {
         started = true;
+        lastRun.current = input.runId;
+        if (retrying.current) retryRun.current = input.runId;
+      },
+      onRunFinishedEvent: ({ input }) => {
+        ownRuns.current.add(input.runId);
       },
       onRunFailed: () => {
         if (!onScreen.current) failedAway = true;
       },
-      onRunErrorEvent: () => {
+      onRunErrorEvent: ({ input }) => {
+        ownRuns.current.add(input.runId);
         if (!onScreen.current) failedAway = true;
       },
     });
@@ -1564,7 +1584,6 @@ export function ChannelChat({
         awaitingReply.current = false;
         const whole = await readBackFromThread(target, existingMessageIds);
         if (session !== outboxSession()) return "";
-        if (whole) reportReadBack(target);
         const unrun = unansweredToolCalls(target.messages).size > 0;
         if (whole && !unrun) break;
         if (whole && !carriedOn) {
@@ -1702,22 +1721,7 @@ export function ChannelChat({
     setTurnsInFlight(turnsRef.current);
     if (turnsRef.current === 1) turnSignals.start(channel.id);
     try {
-      const reply = await work();
-      /*
-       * The person left while this turn was running (holding control of the Bot's browser, say) and the turn went on
-       * without this screen. The run-finished subscription that tells the roster what the Bot said went with it, so the
-       * reply is reported here.
-       */
-      if (!onScreen.current) {
-        // A turn that said nothing and drew its answer is reported by what it drew.
-        const drawn = runReply(
-          agentRef.current.messages,
-          assistantMessagesBeforeRun.current,
-          authoredComponents(),
-        );
-        reportRef.current(reply || (drawn?.text ?? ""), runtimeAgentId);
-      }
-      return reply;
+      return await work();
     } finally {
       turnsRef.current -= 1;
       setTurnsInFlight(turnsRef.current);
@@ -1789,30 +1793,11 @@ export function ChannelChat({
           askedSinceLastMessage(agent.messages)
         )
           void queryClient.invalidateQueries({ queryKey: ["approvals"] });
-        const wasOurs = awaitingReply.current;
         awaitingReply.current = false;
-        /*
-         * EVERY RUN OF A TURN STILL GOING HERE, not only its first. A turn that touches the browser
-         * is several runs: the first ends on the call the browser answers (a click, a card waiting on
-         * the person) and has said nothing yet, and the answer comes in a later run of the same turn.
-         * Told only about the first, the roster kept the person's message as the last thing said, and
-         * a task's list read their own words as its outcome.
-         */
-        if (!wasOurs && turnsRef.current === 0) return;
-
-        // Its words, or what it drew when it said nothing: a drawn answer is a reply too.
-        const reply = runReply(
-          agent.messages,
-          assistantMessagesBeforeRun.current,
-          authoredComponents(),
-        );
-        if (!reply || reply.id === reportedReply.current) return;
-        reportedReply.current = reply.id;
-        reportRef.current(reply.text, runtimeAgentId);
       },
     });
     return () => subscription?.unsubscribe();
-  }, [agent, runtimeAgentId]);
+  }, [agent]);
 
   /** Stable reference for effects and component callbacks. */
   /*
@@ -2151,6 +2136,7 @@ export function ChannelChat({
     setStoppedByPerson(true);
     awaitingReply.current = false;
     stopEpoch.current++;
+    if (lastRun.current) ownRuns.current.add(lastRun.current);
     copilotkit.stopAgent({ agent });
   };
 
@@ -2186,8 +2172,20 @@ export function ChannelChat({
     actedSinceLastRequest(agent.messages)
       ? Promise.resolve("")
       : takeTurn(async () => {
-          await runModel.beforeSend();
-          return deliver("", [], undefined, true);
+          clearTimeout(retryEnding.current);
+          retrying.current = true;
+          retryRun.current = null;
+          // Une relecture déjà partie finirait après la coupe : elle est reprise après le tour.
+          historyReadVersion.current++;
+          missedPull.current ||= pulling.current;
+          try {
+            await runModel.beforeSend();
+            return await deliver("", [], undefined, true);
+          } finally {
+            // Jusqu'à l'annonce de ce tour : rangé, il remplace la réponse coupée.
+            if (retrying.current)
+              retryEnding.current = setTimeout(endRetry, RETRY_PULL_AFTER_MS);
+          }
         });
   const retryLastRequest = useCallback(() => {
     void retryTurnRef.current().catch(() => undefined);

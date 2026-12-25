@@ -461,6 +461,8 @@ export type ChannelStore = {
        * portent une phrase neutre (`apercu.ts`).
        */
       partage?: true;
+      /** Escouade (#2202) : le tour qui a dit ce texte. La page qui l'a lancé le reconnaît. */
+      tour?: string;
       /** Enrich this source's preview at the same timestamp only while this text still matches. */
       enrichFrom?: string;
       /** File du serveur : le départ et l'activité sont validés ensemble (#1139). */
@@ -1751,6 +1753,7 @@ export function createChannelStore(
               ...(activity.agentId !== null
                 ? {
                     firstLine: firstPlainLine(text, MAX_ACTIVITY_GRAPHEMES),
+                    ...(source?.tour ? { tour: source.tour } : {}),
                   }
                 : {}),
             };
@@ -2504,6 +2507,13 @@ export function createChannelRoutes(
       return context.json(invalidRequest("A channel id is required."), 400);
     }
 
+    /*
+     * Escouade (#2202) : une réponse du collègue IA, qu'une page ouverte avant la mise à jour rapporte
+     * encore. Le serveur l'écrit lui-même à la fin du tour (`apercu-du-tour.ts`) : ici, elle n'a plus
+     * d'effet, et rien n'est annoncé deux fois.
+     */
+    if (parsed.value.agentId !== null) return context.body(null, 204);
+
     try {
       await store.recordActivity(context.var.actor, channelId, parsed.value);
     } catch (error) {
@@ -2519,7 +2529,7 @@ export function createChannelRoutes(
      * quoi, avec deux onglets, le sujet en cours reviendrait au premier après un message écrit dans
      * le second. Une file vidée par le serveur, onglet fermé, ne passe pas par ici.
      */
-    if (parsed.value.agentId === null && !sentFromQueue(body))
+    if (!sentFromQueue(body))
       await markSubject(context, channelId, "channel-activity");
     return context.body(null, 204);
   });

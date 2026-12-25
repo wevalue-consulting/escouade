@@ -444,6 +444,21 @@ avec le modèle choisi.
 Après l'échec d'un message envoyé depuis la zone de saisie, vos mots y reviennent aussi : vous
 pouvez les modifier et les renvoyer comme un nouveau message.
 
+### Fermer la page pendant qu'il travaille
+
+Vous pouvez fermer la page, ou passer à une autre conversation : le travail continue sur le serveur.
+Quand il finit, la conversation porte la marque **Non lu** dans la barre de gauche. Vous la voyez au
+retour, même si aucune page n'était ouverte. Ouvrez la conversation pour lire la réponse.
+
+- **Travail arrêté ou en échec** : la conversation porte aussi **Non lu**. La barre ne dit pas qu'il
+  a échoué : vous le lisez dans la conversation. Si vous avez autorisé les notifications et qu'une
+  page est ouverte à l'arrière-plan, la notification le dit : « Arrêté avant la fin. » ou « Le
+  travail s'est arrêté avant la fin. Ouvrez la conversation pour voir pourquoi. »
+- **Conversation ouverte sous vos yeux** : pas de **Non lu**.
+- **S'il vous pose une question**, elle vous attend dans **Collègues IA**, sous **Vous attendent**.
+- **Si le serveur redémarre pendant le travail**, le tour est coupé et rien ne le signale dans la
+  barre : ouvrez la conversation pour voir où il en est.
+
 ### Lui écrire pendant qu'il travaille
 
 **Disponible.** Vous pouvez écrire à un collègue IA pendant qu'il travaille : votre message est

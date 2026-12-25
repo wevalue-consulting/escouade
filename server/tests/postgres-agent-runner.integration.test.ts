@@ -13,7 +13,11 @@ import { eq } from "drizzle-orm";
 import { from, lastValueFrom, mergeMap, of, toArray } from "rxjs";
 import { createDatabase } from "../src/db/client";
 import { localThreadRuns, localThreads } from "../src/db/schema/threads";
-import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
+import { serverRunnerView } from "../src/runtime/local-thread-platform";
+import {
+  PostgresAgentRunner,
+  type TourDuNavigateur,
+} from "../src/runtime/postgres-agent-runner";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -260,6 +264,92 @@ describe("PostgresAgentRunner", () => {
     expect(
       restarted.getThreadMessages(elsewhere, { ownerId: stranger }),
     ).toEqual(other);
+  });
+
+  test("un tour de la page est annoncé une fois, sans les avis ; un tour du serveur ne l'est pas (#2202)", async () => {
+    const target = await runner();
+    const vus: TourDuNavigateur[] = [];
+    target.auxToursDuNavigateur(async (tour) => {
+      // Annoncé après l'écriture : la réponse est déjà relisible.
+      const [fil] = await database
+        .select({ messages: localThreads.messages })
+        .from(localThreads)
+        .where(eq(localThreads.id, tour.threadId));
+      expect(JSON.stringify(fil?.messages)).toContain("Voilà.");
+      vus.push(tour);
+    });
+    const owner = `u-${randomUUID()}`;
+    const threadId = `t-${randomUUID()}`;
+    await ask(target, threadId, owner, "Avant ?", "Voilà.");
+    expect(vus).toHaveLength(1);
+    vus.length = 0;
+    const demande = {
+      id: randomUUID(),
+      role: "user" as const,
+      content: "Prêt ?",
+    };
+    const tour = (agent: EchoAgent) => ({
+      threadId,
+      ownerId: owner,
+      agent,
+      input: {
+        runId: randomUUID(),
+        threadId,
+        messages: [demande],
+        context: [],
+        tools: [],
+        state: {},
+        forwardedProps: {},
+      },
+    });
+    const agent = new EchoAgent("Voilà.");
+    agent.messages = [demande];
+    const release = Promise.withResolvers<void>();
+    const echo = agent.run.bind(agent);
+    agent.run = (input) =>
+      from(release.promise).pipe(mergeMap(() => echo(input)));
+    const fini = lastValueFrom(
+      target.run(tour(agent) as never).pipe(toArray()),
+    );
+    // Un avis du serveur arrivé pendant le tour s'annonce lui-même : ce n'est pas la réponse.
+    await target.recordDeadlineLine({
+      ownerUserId: owner,
+      threadId,
+      agentId: "echo",
+      id: `avis-${randomUUID()}`,
+      text: "Le délai a expiré.",
+    });
+    release.resolve();
+    await fini;
+    await target.flush();
+    expect(vus).toHaveLength(1);
+    expect(vus[0]).toMatchObject({
+      threadId,
+      ownerId: owner,
+      agentId: "echo",
+      arrete: false,
+      enEchec: false,
+    });
+    expect([...(vus[0]?.recus ?? [])]).toEqual([demande.id]);
+    expect(vus[0]?.messages.map(({ content }) => content)).toEqual([
+      "Prêt ?",
+      "Voilà.",
+    ]);
+
+    // Une tâche programmée, un relais, une reprise : qui les lance dit déjà leur fin.
+    const programme = new EchoAgent("Fait à l'heure dite.");
+    programme.messages = [demande];
+    await new Promise<void>((resolve, reject) =>
+      serverRunnerView(target as never)
+        .run(tour(programme) as never)
+        .subscribe({ next() {}, error: reject, complete: resolve }),
+    );
+    await target.flush();
+    await target.ensureLoaded(threadId);
+    expect(
+      JSON.stringify(target.getThreadMessages(threadId, { ownerId: owner })),
+    ).toContain("Fait à l'heure dite.");
+    expect(vus).toHaveLength(1);
   });
 
   test("l'instantané tardif du tour en cours conserve l'avis et les autres messages", async () => {

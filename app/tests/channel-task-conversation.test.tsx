@@ -276,7 +276,7 @@ test("a message that cannot leave the browser says so and goes back in the box",
   );
 });
 
-test("what the Bot says after the browser answers its call is what the conversation last said", async () => {
+test("a turn the browser answers in the middle starts and ends once, and the page sends only the person's words", async () => {
   interrupt = null;
   const view = mounting();
   // The Bot asks the browser first, and answers once the browser has.
@@ -325,16 +325,13 @@ test("what the Bot says after the browser answers its call is what the conversat
   await send(view, "Please send the reply now.");
 
   await waitFor(() => expect(runRequests).toHaveLength(2));
-  await waitFor(() =>
-    expect(activity.at(-1)).toEqual({
-      agentId: "waiting-bot",
-      text: "I couldn't send the reply. Sam hasn't heard back yet.",
-    }),
+  await view.findByText(
+    "I couldn't send the reply. Sam hasn't heard back yet.",
   );
-  expect(activity[0]).toEqual({
-    agentId: null,
-    text: "Please send the reply now.",
-  });
   // The whole turn is over: it started once, and ended once.
   await waitFor(() => expect(busy).toEqual([true, false]));
+  // What the Bot said is the server's to write (#2202).
+  expect(activity).toEqual([
+    { agentId: null, text: "Please send the reply now." },
+  ]);
 });

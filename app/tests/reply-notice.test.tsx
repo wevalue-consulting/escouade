@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { TOUR_EN_ECHEC } from "@openbot/shared/apercu-du-tour";
 import { APERCU_NON_PARTAGE } from "@openbot/shared/conversation-title";
 import {
   QueryClient,
@@ -583,11 +584,14 @@ test("a reply already announced, reported again in a later moment, gives no seco
   expect(shown.map((notice) => notice.title)).toEqual(["Expenses replied"]);
 });
 
-test("two messages a group's preview does not show give one notice each (#1859)", async () => {
+test.each([
+  ["two messages a group's preview does not show (#1859)", APERCU_NON_PARTAGE],
+  ["two turns that failed (#2202)", TOUR_EN_ECHEC],
+])("%s give one notice each", async (_, phrase) => {
   const { socket } = await openPage({});
   const neutral = (lastMessageAt: string) => ({
-    lastMessage: APERCU_NON_PARTAGE,
-    firstLine: APERCU_NON_PARTAGE,
+    lastMessage: phrase,
+    firstLine: phrase,
     lastMessageAt,
   });
 

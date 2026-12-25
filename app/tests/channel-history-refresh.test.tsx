@@ -3,6 +3,7 @@ import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { TOUR_EN_ECHEC } from "@openbot/shared/apercu-du-tour";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -61,6 +62,8 @@ let gatewaySnapshot: readonly Message[] = [];
 let runRequests: { path: string; input: RunAgentInput }[] = [];
 let activityRequests: ActivityRequest[] = [];
 let runEvents: (input: RunAgentInput) => unknown[];
+/** Holds a run's stream until the test lets it go. */
+let holdRun: Promise<void> = Promise.resolve();
 let core: ReturnType<typeof useCopilotKit>["copilotkit"] | undefined;
 
 function CoreProbe() {
@@ -125,6 +128,7 @@ beforeAll(() => {
           input instanceof Request ? input : new Request(url, init);
         const body = RunAgentInputSchema.parse(await request.json());
         runRequests.push({ path: url.pathname, input: body });
+        await holdRun;
         return sse(runEvents(body));
       }
       if (/\/api\/channels\/[^/]+\/activity$/.test(url.pathname)) {
@@ -212,6 +216,7 @@ function mounting(
   gatewaySnapshot = snapshot;
   runRequests = [];
   activityRequests = [];
+  holdRun = Promise.resolve();
   runEvents = (input) => [
     { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
     { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
@@ -345,7 +350,12 @@ function currentAgent(selected = channel) {
   if (!agent) throw new Error("Mounted channel agent is not registered");
   return agent;
 }
-type ActivityFixture = { agentId?: string | null; text?: string; at?: string };
+type ActivityFixture = {
+  tour?: string;
+  agentId?: string | null;
+  text?: string;
+  at?: string;
+};
 
 async function announce(
   at: number,
@@ -362,12 +372,27 @@ async function announce(
           activity.agentId === undefined ? "refresh-bot" : activity.agentId,
         lastMessageAt:
           activity.at ?? `2026-09-09T00:00:${String(at).padStart(2, "0")}.000Z`,
+        ...(activity.tour ? { tour: activity.tour } : {}),
       });
       if (patched === "unknown")
         throw new Error("Announced channel missing from cache");
       return patched;
     });
   });
+}
+/** The line the server writes for the turn this page has just streamed, a moment after its end. */
+async function serverWrites(text: string) {
+  // The page has seen the run's end.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
+  return {
+    agentId: "refresh-bot",
+    at: "2026-09-09T00:00:05.000Z",
+    text,
+    // The run this page sent, as the server names it.
+    tour: runRequests.at(-1)?.input.runId,
+  };
 }
 function delayedResponse() {
   let resolve: (response: Response) => void = () => {
@@ -378,6 +403,149 @@ function delayedResponse() {
   });
   return { promise, resolve };
 }
+
+const says = (input: RunAgentInput, id: string, delta: string) => [
+  { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+  { type: "TEXT_MESSAGE_START", messageId: id, role: "assistant" },
+  { type: "TEXT_MESSAGE_CONTENT", messageId: id, delta },
+];
+
+async function asks(view: ReturnType<typeof mounting>, text: string) {
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(view.getByRole("textbox", { name: "Message" }), text);
+  await user.click(view.getByRole("button", { name: "Send message" }));
+}
+
+test.each([
+  { name: "a numbered list", said: "1. One\n2. Two", line: "One Two" },
+  { name: "a failed turn", said: "Half an ans", line: TOUR_EN_ECHEC },
+])(
+  "the server's line for this page's own turn is not read back: $name (#2202)",
+  async ({ said, line }) => {
+    const view = mounting(async () => stored([initial]), [initial]);
+    await view.findByText(initial.content);
+    runEvents = (input) => [
+      ...says(input, "own", said),
+      line === TOUR_EN_ECHEC
+        ? { type: "RUN_ERROR", message: "boom" }
+        : { type: "TEXT_MESSAGE_END", messageId: "own" },
+      ...(line === TOUR_EN_ECHEC
+        ? []
+        : [
+            {
+              type: "RUN_FINISHED",
+              threadId: input.threadId,
+              runId: input.runId,
+            },
+          ]),
+    ];
+    await asks(view, "Go");
+    await announce(1, channel, await serverWrites(line));
+    expect(historyReads).toHaveLength(1);
+  },
+);
+
+test("the server's line that beats the end of the stream is not read in the middle of it (#2202)", async () => {
+  const view = mounting(async () => stored([initial]), [initial]);
+  await view.findByText(initial.content);
+  let end = () => {};
+  const held = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  runEvents = (input) => [
+    ...says(input, "own", "Whole"),
+    { type: "TEXT_MESSAGE_END", messageId: "own" },
+    { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+  ];
+  holdRun = held;
+  await asks(view, "Go");
+  await waitFor(() => expect(runRequests).toHaveLength(1));
+  await announce(1, channel, await serverWrites("Whole"));
+  end();
+  await view.findByText("Whole");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  expect(historyReads).toHaveLength(1);
+});
+
+test("a turn cut off by the network is read back when the server says its reply (#2202)", async () => {
+  const view = mounting(async () => stored([initial]), [initial]);
+  await view.findByText(initial.content);
+  // The stream ends in the middle of the reply: no end of run ever arrives.
+  runEvents = (input) => says(input, "cut", "Half an ans");
+  await asks(view, "Go");
+  const line = await serverWrites("Half an answer, then the rest");
+  const request = currentAgent().messages.find(
+    (message) => message.role === "user",
+  ) as Message;
+  history = async () =>
+    stored([
+      initial,
+      request,
+      { id: "cut", role: "assistant", content: line.text },
+    ] as Message[]);
+  await announce(1, channel, line);
+  await view.findByText(line.text);
+});
+
+test("Retry is not undone by a read of the old reply, started before it or asked for meanwhile (#2202)", async () => {
+  const half = {
+    id: "half",
+    role: "assistant",
+    content: "Half an ans",
+  } as const;
+  const view = mounting(async () => stored([initial]), [initial]);
+  await view.findByText(initial.content);
+  runEvents = (input) => [
+    ...says(input, half.id, half.content),
+    { type: "RUN_ERROR", message: "boom" },
+  ];
+  await asks(view, "Go");
+  const line = await serverWrites(TOUR_EN_ECHEC);
+  const request = currentAgent().messages.find(
+    (message) => message.role === "user",
+  ) as Message;
+  // The store keeps the old reply until the new turn is stored.
+  let done = false;
+  const whole = {
+    id: "whole",
+    role: "assistant",
+    content: "The whole",
+  } as const;
+  history = async () =>
+    stored([initial, request, done ? whole : half] as Message[]);
+  // Another Bot's line starts a read, which is still going when the person tries again.
+  await announce(2, channel, { ...line, tour: undefined, text: "Elsewhere" });
+  runEvents = (input) => [
+    ...says(input, whole.id, whole.content),
+    { type: "TEXT_MESSAGE_END", messageId: whole.id },
+    { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+  ];
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await view.findByRole("button", { name: "Retry" }));
+  // And one more arrives while the new turn is under way.
+  await announce(3, channel, { ...line, tour: undefined, text: "Again" });
+  await view.findByText(whole.content);
+  // The first read would have tried again by now, with the old reply still in the store.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  });
+  done = true;
+  const before = historyReads.length;
+  // The new turn's line says the server has stored it.
+  await announce(4, channel, {
+    ...(await serverWrites(whole.content)),
+    at: "2026-09-09T00:00:09.000Z",
+  });
+  await waitFor(() => expect(historyReads.length).toBeGreaterThan(before));
+  // The read it held back is made once the turn is over.
+  expect(currentAgent().messages.map(({ id }) => id)).toEqual([
+    "initial",
+    request.id,
+    whole.id,
+  ]);
+}, 10_000);
 
 // Real provider, ChannelChat, history reader, and query cache; only the HTTP boundary is synthetic.
 test.each([
@@ -414,69 +582,7 @@ test.each([
   },
 );
 
-test("a finished run without new assistant text does not report a prior assistant as new activity", async () => {
-  const priorReply = {
-    id: "prior-run-reply",
-    role: "assistant",
-    content: "Earlier answer",
-  } satisfies Message;
-  const view = mounting(async () => stored([initial]), [initial]);
-  await view.findByText(initial.content);
-  runEvents = (input) => [
-    { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
-    {
-      type: "TEXT_MESSAGE_START",
-      messageId: priorReply.id,
-      role: "assistant",
-    },
-    {
-      type: "TEXT_MESSAGE_CONTENT",
-      messageId: priorReply.id,
-      delta: priorReply.content,
-    },
-    { type: "TEXT_MESSAGE_END", messageId: priorReply.id },
-    { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
-  ];
-
-  const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.type(
-    view.getByRole("textbox", { name: "Message" }),
-    "Ask for the first answer",
-  );
-  await user.click(view.getByRole("button", { name: "Send message" }));
-  await view.findByText(priorReply.content);
-  await waitFor(() =>
-    expect(
-      activityRequests.filter(
-        (activity) =>
-          activity.agentId === "refresh-bot" &&
-          activity.text === priorReply.content,
-      ),
-    ).toHaveLength(1),
-  );
-
-  runEvents = (input) => [
-    { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
-    { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
-  ];
-  await user.type(
-    view.getByRole("textbox", { name: "Message" }),
-    "Ask for a no-text follow-up",
-  );
-  await user.click(view.getByRole("button", { name: "Send message" }));
-  await waitFor(() => expect(runRequests).toHaveLength(2));
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-
-  expect(
-    activityRequests.filter(
-      (activity) =>
-        activity.agentId === "refresh-bot" &&
-        activity.text === priorReply.content,
-    ),
-  ).toHaveLength(1);
-});
-
-test("a finished run with new assistant text still reports that assistant text as activity", async () => {
+test("a finished run sends the person's words only: the server writes the reply itself (#2202)", async () => {
   const reply = {
     id: "current-run-reply",
     role: "assistant",
@@ -503,14 +609,10 @@ test("a finished run with new assistant text still reports that assistant text a
   );
   await user.click(view.getByRole("button", { name: "Send message" }));
   await view.findByText(reply.content);
-  await waitFor(() =>
-    expect(
-      activityRequests.some(
-        (activity) =>
-          activity.agentId === "refresh-bot" && activity.text === reply.content,
-      ),
-    ).toBe(true),
-  );
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(
+    activityRequests.map(({ agentId, text }) => ({ agentId, text })),
+  ).toEqual([{ agentId: null, text: "Ask for current answer" }]);
 });
 
 test("a same-tab activity echo does not append a lagging durable partial beside the completed local reply", async () => {
@@ -549,20 +651,7 @@ test("a same-tab activity echo does not append a lagging durable partial beside 
   );
   await user.click(view.getByRole("button", { name: "Send message" }));
   await view.findByText(fullReply.content);
-  await waitFor(() =>
-    expect(
-      activityRequests.some(
-        (activity) =>
-          activity.agentId === "refresh-bot" &&
-          activity.text === fullReply.content,
-      ),
-    ).toBe(true),
-  );
-  const selfActivity = activityRequests.find(
-    (activity) =>
-      activity.agentId === "refresh-bot" && activity.text === fullReply.content,
-  );
-  if (!selfActivity) throw new Error("Missing self-reported Bot activity");
+  const selfActivity = await serverWrites(fullReply.content);
   history = async () => stored([initial, partialEcho]);
   await announce(1, channel, selfActivity);
   expect(historyReads).toHaveLength(1);
@@ -613,26 +702,14 @@ test("a same-timestamp different activity after a self echo still refreshes dura
   );
   await user.click(view.getByRole("button", { name: "Send message" }));
   await view.findByText(fullReply.content);
-  await waitFor(() =>
-    expect(
-      activityRequests.some(
-        (activity) =>
-          activity.agentId === "refresh-bot" &&
-          activity.text === fullReply.content,
-      ),
-    ).toBe(true),
-  );
-  const selfActivity = activityRequests.find(
-    (activity) =>
-      activity.agentId === "refresh-bot" && activity.text === fullReply.content,
-  );
-  if (!selfActivity) throw new Error("Missing self-reported Bot activity");
+  const selfActivity = await serverWrites(fullReply.content);
 
   await announce(1, channel, selfActivity);
   expect(historyReads).toHaveLength(1);
   history = async () => stored([initial, relayed]);
   await announce(1, channel, {
     ...selfActivity,
+    tour: undefined,
     agentId: "relay-bot",
     text: "Different same-time relay",
   });
@@ -689,24 +766,16 @@ test.each([
     );
     await user.click(view.getByRole("button", { name: "Send message" }));
     await view.findByText(fullReply.content);
-    await waitFor(() =>
-      expect(
-        activityRequests.some(
-          (activity) =>
-            activity.agentId === "refresh-bot" &&
-            activity.text === fullReply.content,
-        ),
-      ).toBe(true),
-    );
-    const selfActivity = activityRequests.find(
-      (activity) =>
-        activity.agentId === "refresh-bot" &&
-        activity.text === fullReply.content,
-    );
-    if (!selfActivity) throw new Error("Missing self-reported Bot activity");
+    const selfActivity = await serverWrites(fullReply.content);
 
+    await announce(1, channel, selfActivity);
+    expect(historyReads).toHaveLength(1);
     history = async () => stored([initial, relayed]);
-    await announce(1, channel, { ...selfActivity, ...override });
+    await announce(1, channel, {
+      ...selfActivity,
+      tour: undefined,
+      ...override,
+    });
     await view.findByText(relayed.content);
     expect(historyReads).toHaveLength(2);
     expect(currentAgent().messages.map((message) => message.id)).toContain(

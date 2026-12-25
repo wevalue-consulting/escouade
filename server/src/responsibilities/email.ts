@@ -229,6 +229,9 @@ function decodeCharacterReference(
     ? String.fromCodePoint(code)
     : reference;
 }
+/** Les références de caractères d'un texte HTML dont les balises sont déjà retirées. */
+export const decodeEntities = (text: string) =>
+  text.replace(CHARACTER_REFERENCE, decodeCharacterReference);
 /** Minimal MIME walk: the first text/plain part, else text/html with tags stripped. */
 export function extractEmailText(raw: string, depth = 0): string {
   const split = /\r?\n\r?\n/.exec(raw);
