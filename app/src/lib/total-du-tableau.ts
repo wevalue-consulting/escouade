@@ -29,7 +29,13 @@ export type TotalFaux = {
 };
 
 type Nombre = { valeur: number; decimales: number; unite: string };
-type Colonne = { titre: string; nombres: Nombre[]; unite: string };
+type Colonne = {
+  titre: string;
+  nombres: Nombre[];
+  unite: string;
+  /** Les autres colonnes entièrement chiffrées : une quantité, une durée, qui multiplie peut-être celle-ci. */
+  facteurs: number[][];
+};
 type Tableau = {
   titres: string[];
   lignes: string[][];
@@ -78,6 +84,8 @@ function morceauxDe(ligne: string): string[] {
     .split(/(?<!\\)\|/);
 }
 
+/** La puce d'une liste : « - Total : 40 150 € ». */
+const PUCE = /^\s*(?:[-*+]|\d+[.)])\s+/;
 const SEPARATION = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
 /** Les tableaux de la réponse, et ses phrases hors des tableaux et des blocs de code. */
@@ -113,7 +121,7 @@ function lire(markdown: string): { tableaux: Tableau[]; phrases: string[] } {
       tableaux.push({ titres, lignes: corps, bruts });
       continue;
     }
-    phrases.push(...nu(ligne).split(/(?<=[.!?;])\s+/));
+    phrases.push(...nu(ligne.replace(PUCE, "")).split(/(?<=[.!?;])\s+/));
   }
   return { tableaux, phrases: phrases.filter((phrase) => phrase !== "") };
 }
@@ -125,6 +133,9 @@ const LIGNE_A_PART =
   /^(?:[-–—↳•>]|\(?dont\b|y compris\b|sous[- ]?tota|(?:grand )?total|cumul|moyenne|médiane|solde|reste\b|écart\b|résultat\b|\d+\.\d)|\b(?:remises?|rabais|réductions?|déductions?|déduire|avoirs?|acomptes?|escomptes?|retenues?|remboursements?|moins|excédent|déficit)\b/i;
 const RECETTE = /\b(?:recettes?|produits?|ressources?|entrées?|crédits?)\b/i;
 const DEPENSE = /\b(?:dépenses?|charges?|emplois?|sorties?|débits?)\b/i;
+/** Une ligne montrée mais pas comptée. */
+const NON_COMPTEE =
+  /(?<!\p{L})(?:annulée?s?|refusée?s?|rejetée?s?|inclus(?:es?)?|comprise?s?|offerte?s?|gratuite?s?|option(?:nel(?:le)?s?|s)?)(?!\p{L})/iu;
 const COUPURE = /^(?:…|\.{3}|\[…\])$|\bautres lignes\b/i;
 const GRAS = /^(?:\*\*|__)/;
 const RETRAIT = /^&(?:nbsp|emsp|ensp);/i;
@@ -148,7 +159,9 @@ function partager(tableau: Tableau) {
       (ligne, rang) =>
         ligne.length !== tableau.titres.length ||
         LIGNE_A_PART.test(noms[rang] ?? "") ||
-        ligne.some((cellule) => COUPURE.test(cellule)),
+        ligne.some(
+          (cellule) => COUPURE.test(cellule) || NON_COMPTEE.test(cellule),
+        ),
     )
   )
     return null;
@@ -157,29 +170,25 @@ function partager(tableau: Tableau) {
 
 /** Une colonne d'euros qui ne s'additionne pas : son « total » se calcule autrement. */
 const NON_ADDITIVE =
-  /médian|median|moyen|average|\btaux\b|\brate\b|unitaire|unit price|\bprix\b|\bprice\b|\bp\.?\s?u\b|\btarifs?\b|\bcumul|\bsoldes?\b|\bbalance\b|\breste\b|\bratio\b|\bmax|\bmin(?:imum)?\b|\bplafonds?\b|\bseuils?\b|\bpar\b|\bper\b|\//i;
+  /médian|median|moyen|average|\btaux\b|\brate\b|unitaire|unit price|\bprix\b|\bprice\b|\bp\.?\s?u\b|\btarifs?\b|\bcumul|\bsoldes?\b|\bdisponibles?\b|\btrésorerie\b|\bbalance\b|\breste\b|\bratio\b|\bmax|\bmin(?:imum)?\b|\bplafonds?\b|\bseuils?\b|\bpar\b|\bper\b|\//i;
 // `\b` ne voit pas la fin d'un mot après « é » : la lettre suivante est exclue autrement.
 const QUANTITE =
-  /(?<!\p{L})(?:quantités?|qtés?|qty|quantity|nombre|nb)(?!\p{L})/iu;
+  /(?<!\p{L})(?:quantités?|qtés?|qty|quantity|nombre|nb|heures?|jours?|nuits?|mois|durées?|exemplaires?|unités?|surfaces?|volumes?|m²)(?!\p{L})/iu;
 /** À côté d'une quantité, une colonne d'euros peut être un prix : seules celles-ci se jugent. */
 const MONTANT_DE_LIGNE = /\bmontants?\b|\btotal\b|\bamount\b/i;
 
-/** Vrai quand une ligne vaut la somme de celles qui la suivent ou la précèdent : une rubrique. */
-function contientUneRubrique(valeurs: readonly number[]): boolean {
-  return valeurs.some((valeur, rang) =>
+/** Les lignes qui valent la somme d'au moins deux lignes voisines : des rubriques, peut-être. */
+function rubriquesDe(valeurs: readonly number[]): number[] {
+  return valeurs.filter((valeur, rang) =>
     [1, -1].some((sens) => {
       let somme = 0;
-      for (
-        let i = rang + sens, n = 1;
-        i >= 0 && i < valeurs.length;
-        i += sens
-      ) {
-        somme += valeurs[i] ?? 0;
+      for (let n = 1; ; n += 1) {
+        const voisine = valeurs[rang + sens * n];
+        if (voisine === undefined) return false;
+        somme += voisine;
         if (n >= 2 && valeur !== 0 && Math.abs(somme - valeur) < 0.005)
           return true;
-        n += 1;
       }
-      return false;
     }),
   );
 }
@@ -215,8 +224,12 @@ function colonneDe(
       : null;
   const unite = ecrite === "" ? dansLeTitre : ecrite;
   if (unite === null || !/^(?:€|k€|M€)$/.test(unite)) return null;
-  if (contientUneRubrique(nombres.map((n) => n.valeur))) return null;
-  return { titre, nombres, unite };
+  const facteurs = tableau.titres.flatMap((_, autre) => {
+    if (autre === rang) return [];
+    const lus = lignes.map((ligne) => nombreDe(ligne[autre] ?? "")?.valeur);
+    return lus.every((valeur) => valeur !== undefined) ? [lus as number[]] : [];
+  });
+  return { titre, nombres, unite, facteurs };
 }
 
 /** Le total faux, ou null : juste, à l'arrondi près. */
@@ -235,13 +248,24 @@ function comparer(
     ? colonne.nombres.length * 0.5 * 10 ** -decimales
     : 0;
   const pres = Math.max(arrondi, arrondis) + 1e-6;
-  if (
-    Math.abs(somme - total.valeur) <= pres ||
+  const valeurs = colonne.nombres.map((n) => n.valeur);
+  const rubriques = rubriquesDe(valeurs);
+  const explique = [
+    somme,
     // Une ligne retranchée au lieu d'être ajoutée : une remise que son nom ne dit pas.
-    colonne.nombres.some(
-      (n) => Math.abs(somme - 2 * n.valeur - total.valeur) <= pres,
-    )
-  )
+    ...valeurs.map((valeur) => somme - 2 * valeur),
+    // Des rubriques comptées avec leurs lignes. Seulement si les retirer redonne le total écrit : des
+    // montants ronds se ressemblent souvent, et cacheraient de vraies erreurs.
+    ...rubriques.map((valeur) => somme - valeur),
+    rubriques.reduce((reste, valeur) => reste - valeur, somme),
+    // Un prix à multiplier par une quantité, une durée, une surface.
+    ...colonne.facteurs
+      .filter((facteur) => facteur.length === valeurs.length)
+      .map((facteur) =>
+        valeurs.reduce((s, valeur, i) => s + valeur * (facteur[i] ?? 0), 0),
+      ),
+  ];
+  if (explique.some((valeur) => Math.abs(valeur - total.valeur) <= pres))
     return null;
   return {
     ecrit,
@@ -253,10 +277,21 @@ function comparer(
 }
 
 const MONTANT = String.raw`(?<montant>[-−–]?\d[\d ]*(?:,\d{1,2})? ?(?:€|euros?))`;
-const COMPTE = String.raw`(?:\d{1,3}|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|soixante|cent|dix-(?:sept|huit|neuf)|vingt-\p{L}+|trente-\p{L}+)`;
+const EN_LETTRES =
+  "zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit dix-neuf vingt vingt-et-un vingt-deux vingt-trois vingt-quatre vingt-cinq vingt-six vingt-sept vingt-huit vingt-neuf trente".split(
+    " ",
+  );
+const COMPTE = String.raw`(?:\d{1,4}|${EN_LETTRES.slice(1).reverse().join("|")}|quarante|cinquante|soixante|cent)`;
+const LIGNES =
+  "(?:demandes?|dossiers?|fichiers?|lignes?|factures?|devis|documents?|pièces?|associations?|subventions?|projets?)";
+/** Combien une phrase dit qu'il y en a, ou l'infini quand elle l'écrit autrement (« cinquante »). */
+const compteDe = (dit: string): number => {
+  const lettres = EN_LETTRES.indexOf(dit.toLowerCase());
+  return /^\d+$/.test(dit) ? Number(dit) : lettres > 0 ? lettres : Infinity;
+};
 /** « Le total des montants lus s'élève à 40 150 € sur seize demandes. », et rien de plus libre. */
 const PHRASE_TOTAL = new RegExp(
-  String.raw`^(?:soit |donc )?(?:le |un |au )?(?:montant )?total(?<precision>(?: [\p{L}'’-]+){0,8}?) ?(?::|,|=|est de|est|s['’]élève à|atteint|fait)? ${MONTANT}(?: (?:sur|pour) (?:les |ces |vos )?${COMPTE} [\p{L}]+(?: lue?s)?)?[.!;]?$`,
+  String.raw`^(?:soit |donc )?(?:le |un |au )?(?:montant )?total(?<precision>(?: [\p{L}'’-]+){0,8}?) ?(?::|,|=|est de|est|s['’]élève à|atteint|fait)? ${MONTANT}(?: (?:sur|pour) (?:les |ces |vos )?(?<compte>${COMPTE}) [\p{L}]+(?: lue?s)?)?[.!;]?$`,
   "iu",
 );
 const MOTS_NEUTRES = new Set(
@@ -266,7 +301,10 @@ const MOTS_NEUTRES = new Set(
 );
 
 /** Le total que dit cette phrase, ou null. Une précision inconnue (« accordé en 2025 ») le fait taire. */
-function totalDit(phrase: string, colonne: Colonne): string | null {
+function totalDit(
+  phrase: string,
+  colonne: Colonne,
+): { montant: string; compte: number | null } | null {
   const lu = PHRASE_TOTAL.exec(phrase)?.groups;
   if (!lu?.montant) return null;
   // « Montant HT », « Montant mensuel » : un total tout court peut être TTC, ou celui de l'année.
@@ -279,23 +317,38 @@ function totalDit(phrase: string, colonne: Colonne): string | null {
   return mots(lu.precision ?? "").every(
     (mot) => MOTS_NEUTRES.has(mot) || titre.has(mot),
   )
-    ? lu.montant.trim()
+    ? {
+        montant: lu.montant.trim(),
+        compte: lu.compte === undefined ? null : compteDe(lu.compte),
+      }
     : null;
 }
 
 /** Une réponse qui ne montre qu'une part des lignes : son total peut être celui de toutes. */
-const EXTRAIT =
-  /\b(?:extrait|aperçu|premi(?:er|ère)s|derni(?:er|ère)s|principa(?:ux|les)|exemples?|notamment)\b/i;
+const EXTRAIT = new RegExp(
+  String.raw`(?<!\p{L})(?:extrait|aperçu|premi(?:er|ère)s|derni(?:er|ère)s|principa(?:ux|les)|exemples?|notamment|en voici|voir la suite|etc|quelques ${LIGNES}|autres ${LIGNES})(?!\p{L})`,
+  "iu",
+);
+/** Une taxe ou des frais, dits hors du tableau, entrent peut-être dans le total écrit. */
+const SUPPLEMENT =
+  /(?<!\p{L})(?:TVA|HT|TTC|taxes?|frais|supplément|majoration|remise|réduction)(?!\p{L})/iu;
+const COMPTES = new RegExp(
+  String.raw`(?<!\p{L})(${COMPTE}) (?:autres )?${LIGNES}(?!\p{L})`,
+  "giu",
+);
 
 /** Les totaux de cette réponse que l'addition ne confirme pas, dans l'ordre du texte. */
 export function totauxFaux(markdown: string): TotalFaux[] {
   if (!/total/i.test(markdown) || !markdown.includes("|")) return [];
   const { tableaux, phrases } = lire(markdown);
+  if (phrases.some((phrase) => EXTRAIT.test(phrase))) return [];
   const faux: TotalFaux[] = [];
   const colonnes: Colonne[] = [];
+  let montrees = 0;
   for (const tableau of tableaux) {
     const parts = partager(tableau);
     if (!parts) continue;
+    montrees = parts.lignes.length;
     for (const rang of tableau.titres.keys()) {
       const colonne = colonneDe(tableau, parts.lignes, rang);
       if (!colonne) continue;
@@ -315,16 +368,43 @@ export function totauxFaux(markdown: string): TotalFaux[] {
     !seule ||
     tableaux.length !== 1 ||
     colonnes.length !== 1 ||
-    seule.unite !== "€" ||
-    phrases.some((phrase) => EXTRAIT.test(phrase))
+    seule.unite !== "€"
   )
     return faux;
-  const dits = phrases.flatMap((phrase) => totalDit(phrase, seule) ?? []);
-  const [ecrit = ""] = dits;
-  const total = nombreDe(ecrit);
-  // Deux totaux différents : rien ne dit lequel est celui du tableau.
-  if (!total || dits.some((dit) => nombreDe(dit)?.valeur !== total.valeur))
+  const dits = phrases.map((phrase) => totalDit(phrase, seule));
+  const autres = phrases.filter((_, rang) => dits[rang] === null);
+  // Un autre montant ou une taxe, écrits à côté, entrent peut-être dans le total.
+  if (
+    autres.some(
+      (phrase) => /\d ?(?:€|euros?)/i.test(phrase) || SUPPLEMENT.test(phrase),
+    )
+  )
     return [];
-  const ecart = comparer(ecrit, total, seule);
+  const totaux = dits.filter((dit) => dit !== null);
+  const [premier] = totaux;
+  const total = premier ? nombreDe(premier.montant) : null;
+  // Deux totaux différents : rien ne dit lequel est celui du tableau.
+  if (
+    !premier ||
+    !total ||
+    totaux.some((dit) => nombreDe(dit.montant)?.valeur !== total.valeur)
+  )
+    return [];
+  /*
+   * Trois lignes montrées, et le total des vingt demandes lues : juste. Le compte écrit avec le total
+   * tranche ; sans lui, une réponse qui parle de plus de demandes que de lignes fait taire la note.
+   */
+  const comptes = totaux.flatMap(({ compte }) => compte ?? []);
+  if (comptes.some((compte) => compte !== montrees)) return [];
+  if (
+    comptes.length === 0 &&
+    autres.some((phrase) =>
+      [...phrase.matchAll(COMPTES)].some(
+        ([, dit = ""]) => compteDe(dit) > montrees,
+      ),
+    )
+  )
+    return [];
+  const ecart = comparer(premier.montant, total, seule);
   return ecart ? [ecart] : [];
 }

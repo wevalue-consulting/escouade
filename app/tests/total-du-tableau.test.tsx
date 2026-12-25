@@ -86,6 +86,41 @@ test("#2220 · une ligne Total et une phrase fausses ne font qu'une note, et le 
   ).toEqual([["400 €", "Montant", 300]]);
 });
 
+test("#2220 · le compte écrit avec le total tranche, même si d'autres fichiers n'ont pas été lus", () => {
+  expect(
+    dits(
+      `J'ai ouvert les vingt fichiers. Trois sont lisibles.\n\n${DEMANDES}\n\nLe total des montants lus s'élève à 6 400 € sur trois demandes.`,
+    ),
+  ).toEqual([["6 400 €", "Montant demandé", 5400]]);
+});
+
+test("#2220 · en puce", () => {
+  expect(dits(`${DEMANDES}\n\n- **Total** : 9 000 €`)).toHaveLength(1);
+});
+
+test("#2220 · des montants ronds qui se ressemblent ne cachent pas une erreur", () => {
+  // 300 = 200 + 100 : une rubrique, peut-être. La retirer ne donne pas 900.
+  const lignes = ["| A | 300 € |", "| B | 200 € |", "| C | 100 € |"];
+  expect(dits(table([...lignes, "| Total | 900 € |"]))).toEqual([
+    ["900 €", "Montant", 600],
+  ]);
+  expect(totauxFaux(table([...lignes, "| Total | 300 € |"]))).toEqual([]);
+});
+
+test("#2220 · des rubriques sans gras, dont le total ne compte pas les lignes deux fois", () => {
+  const deux =
+    "| P | 300 € |;| a | 200 € |;| b | 100 € |;| Q | 70 € |;| c | 40 € |;| d | 30 € |";
+  expect(totauxFaux(table([...deux.split(";"), "| Total | 370 € |"]))).toEqual(
+    [],
+  );
+  // 50 = 40 + 10 : un hasard, à côté d'une vraie rubrique.
+  const hasard =
+    "| P | 300 € |;| a | 200 € |;| b | 100 € |;| c | 10 € |;| d | 40 € |;| e | 50 € |";
+  expect(
+    totauxFaux(table([...hasard.split(";"), "| Total | 400 € |"])),
+  ).toEqual([]);
+});
+
 describe("#2220 · au moindre doute, rien", () => {
   const muets: [string, string][] = [
     [
@@ -263,9 +298,9 @@ describe("#2220 · au moindre doute, rien", () => {
 
   test("à côté d'une quantité, seule une colonne de montants se juge", () => {
     const devis = (titre: string) =>
-      `| Article | Quantité | ${titre} |\n|---|---|---|\n| Chaise | 10 | 40 € |\n| Table | 2 | 150 € |\n| Total | 12 | 700 € |`;
+      `| Article | Quantité | ${titre} |\n|---|---|---|\n| Chaise | 10 | 40 € |\n| Table | 2 | 150 € |\n| Total | 12 | 800 € |`;
     expect(totauxFaux(devis("Coût"))).toEqual([]);
-    expect(dits(devis("Montant"))).toEqual([["700 €", "Montant", 190]]);
+    expect(dits(devis("Montant"))).toEqual([["800 €", "Montant", 190]]);
   });
 
   test.each([
@@ -373,6 +408,43 @@ describe("#2220 · au moindre doute, rien", () => {
   ] as const)("%s", (_cas, entete, lignes) => {
     expect(totauxFaux(table([...lignes], entete))).toEqual([]);
   });
+
+  // Seconde revue de la PR 2225.
+  test.each([
+    "Le total s'élève à 38 050 € sur vingt demandes.",
+    "J'ai lu 20 demandes.\n\nTotal : 38 050 €.",
+    "Le dossier contient vingt fichiers.\n\nTotal : 38 050 €.",
+    "J'en ai lu beaucoup, en voici trois.\n\nTotal : 38 050 €.",
+    "Voici quelques demandes.\n\nTotal : 38 050 €.",
+    "Les 17 autres demandes suivent.\n\nTotal : 38 050 €.",
+    "TVA (20 %) : 1 080 €\n\nTotal : 6 480 €.",
+    "Frais de dossier : 30 €\n\nTotal : 5 430 €.",
+    "Les montants sont hors taxes.\n\nTotal : 6 480 €.",
+    "Report de l'an dernier : 1 000 €.\n\nTotal : 6 400 €.",
+  ])("un total qui compte autre chose que les lignes : « %s »", (suite) => {
+    expect(totauxFaux(`${DEMANDES}\n\n${suite}`)).toEqual([]);
+  });
+
+  test.each([
+    ["Jours", "TJM", 1700],
+    ["Heures", "Coût horaire", 1700],
+    ["Agents", "Loyer", 1700],
+    ["Agents", "Loyer", 1701],
+  ] as const)(
+    "%s et %s : le total des produits (%i €) est juste, un autre non",
+    (facteur, titre, total) => {
+      const devis = `| P | ${facteur} | ${titre} |\n|---|---|---|\n| A | 2 | 400 € |\n| B | 3 | 300 € |\n| Total | 5 | ${total} € |`;
+      expect(totauxFaux(devis)).toHaveLength(total === 1701 ? 1 : 0);
+    },
+  );
+
+  test.each(["(inclus)", "refusée", "Annulé", "en option"])(
+    "une ligne montrée mais pas comptée : « %s »",
+    (statut) => {
+      const lignes = `| P | Montant | Statut |\n|---|---|---|\n| A | 400 € | reçue |\n| B | 350 € | reçue |\n| C | 90 € | ${statut} |\n| Total | 750 € | |`;
+      expect(totauxFaux(lignes)).toEqual([]);
+    },
+  );
 
   test("un second tableau, même s'il ne se juge pas, et une colonne en milliers font taire la phrase", () => {
     const autre = "| Étape | Durée |\n|---|---|\n| Lecture | 2 h |";
