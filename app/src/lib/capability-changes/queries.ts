@@ -1,6 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { AuditEvent } from "@/components/audit/audit-cells";
 import { client } from "@/lib/client";
+import {
+  capabilityTitle,
+  capabilityUse,
+} from "@/lib/enterprise/capability-words";
 import type { CapabilityKey } from "@/lib/enterprise/queries";
 import { t } from "@/lib/i18n";
 import type { CapabilityChange, CapabilityChangesCheck } from "./translate";
@@ -83,8 +87,8 @@ export function capabilityChangesPreviewQueryOptions(
 ) {
   return queryOptions({
     queryKey: capabilityChangeKeys.preview(changes),
-    queryFn: async (): Promise<CapabilityPreview> =>
-      (
+    queryFn: async (): Promise<CapabilityPreview> => {
+      const preview = (await (
         await client("/api/admin/enterprise/capabilities/preview", {
           method: "POST",
           body: { changes },
@@ -93,7 +97,38 @@ export function capabilityChangesPreviewQueryOptions(
             "Couldn't work out who these changes affect.",
           ),
         })
-      ).json(),
+      ).json()) as CapabilityPreview;
+      // Une réponse sans aperçu (des changements refusés) passe telle quelle.
+      if (!preview.people || !preview.activity) return preview;
+      // Escouade (#2240) : les noms du serveur sont en anglais.
+      const nommer = <Ligne extends { capability: string; title: string }>(
+        ligne: Ligne,
+      ): Ligne => ({
+        ...ligne,
+        title: capabilityTitle(ligne.capability, ligne.title),
+      });
+      return {
+        ...preview,
+        people: preview.people.map((person) => ({
+          ...person,
+          capabilities: person.capabilities.map((capability) => ({
+            ...nommer(capability),
+            ...(capability.activity
+              ? {
+                  activity: {
+                    ...capability.activity,
+                    what: capabilityUse(capability.activity.what),
+                  },
+                }
+              : {}),
+          })),
+        })),
+        activity: {
+          ...preview.activity,
+          unmapped: preview.activity.unmapped.map(nommer),
+        },
+      };
+    },
     retry: false,
   });
 }

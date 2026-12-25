@@ -27,7 +27,7 @@ export const Route = createFileRoute("/_authed/admin/permissions_/describe")({
 });
 
 const BACK = {
-  label: t("Permissions", "Permissions"),
+  label: t("Autorisations", "Permissions"),
   linkProps: { to: "/admin/permissions" as const },
 };
 

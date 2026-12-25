@@ -955,7 +955,7 @@ une seule : tâche programmée, Exécuter maintenant, responsabilité, point de 
 groupe, messagerie, relais, sous-agent, reprise après une validation. La ligne est écrite dès que le
 serveur admet le tour, qu'il atteigne ensuite le modèle ou non. Le compte « exécutions » de cette
 section inclut donc des tours admis qui n'ont pas atteint le modèle (conversation occupée, collègue IA
-injoignable), et chaque tentative. Un tour refusé avant (collègue IA en pause, capacité « Use Bots »
+injoignable), et chaque tentative. Un tour refusé avant (collègue IA en pause, autorisation « Utiliser les collègues IA »
 retirée, budget de jetons atteint) n'en laisse aucune. Un collègue IA intégré y est compté
 sous son modèle, et refusé avant de tourner si ce modèle est hors liste : il ne laisse alors que la
 ligne de ce refus. Personne ne lit le flux d'un
@@ -2531,13 +2531,13 @@ tous les services**, puis cliquez sur **Enregistrer le service**. L'ancien servi
 
 ## Autorisations
 
-**Disponible.** **Administration → Autorisations** (la page s'intitule encore « Permissions ») dit ce
+**Disponible.** **Administration → Autorisations** dit ce
 que les personnes peuvent faire avec les collègues IA. Chaque interrupteur vaut pour tout le monde ;
 **Exceptions par rôle et par groupe** le remplace pour un rôle (Administrateurs, Membres), et un
 groupe de l'annuaire peut recevoir une autorisation que l'organisation a coupée, jamais perdre une
-autorisation qu'elle donne. Chaque modification est inscrite au registre. Les libellés sont encore
-en anglais, sauf **Connexions sans redemander** (voir
-[Connexions sans redemander](#connexions-sans-redemander)).
+autorisation qu'elle donne. Chaque modification est inscrite au registre. Dans l'interface en
+français, les noms et les descriptions sont en français (#2240), au registre aussi. Un refus que le
+serveur écrit cite encore le nom anglais (« Use Bots » pour **Utiliser les collègues IA**).
 
 **Par défaut, tout est ouvert** (`DEFAULT_CAPABILITIES`, `server/src/admin/capabilities.ts`) : un
 déploiement qui n'a jamais ouvert cet écran laisse les personnes utiliser les collègues IA, leur
@@ -2545,15 +2545,15 @@ navigateur, leur ordinateur et le réseau, enregistrer des mots de passe et des 
 partager un collègue IA avec l'équipe, l'isoler, lui donner leurs applications, et recevoir des
 points de suivi. Ce qui ferme par défaut est ailleurs ([spec 08](../produit/08-defauts-fermes.md)) :
 
-- **Cloud network access** ouvert ne veut pas dire tout Internet : l'ordinateur ne joint que ce que
+- **Accès à Internet des collègues IA** ouvert ne veut pas dire tout Internet : l'ordinateur ne joint que ce que
   la politique réseau admet, et elle n'admet rien tant que vous n'avez rien ajouté (voir
   [Politique réseau des ordinateurs](#politique-réseau-des-ordinateurs)) ;
 - les actions sensibles demandent à chaque fois (voir
   [Décider ce qui demande une validation](#décider-ce-qui-demande-une-validation)).
 
 Deux lignes n'apparaissent pas, parce qu'elles portent sur des fonctions qu'Escouade ne livre pas
-(voir [Écrans masqués](#écrans-masqués)) : **Local computer access** et, sans Slack ni Teams
-configurés, **Add Bots to Slack and Teams**.
+(voir [Écrans masqués](#écrans-masqués)) : **Ordinateur de la personne** et, sans Slack ni
+Teams configurés, **Collègues IA dans Slack et Teams**.
 
 ## Relier un collègue IA à un agent externe
 
@@ -3396,7 +3396,7 @@ coupée à son cinquième essai, puis de nouveau au sixième, ou laissée prise 
 restait prise pour toujours, sans que personne soit prévenu.
 
 **Une reprise refusée par le déploiement** (#663). Avant l'action validée, la reprise vérifie que
-le déploiement laisse encore ce collègue IA tourner pour cette personne : capacité « Use Bots », et
+le déploiement laisse encore ce collègue IA tourner pour cette personne : autorisation « Utiliser les collègues IA », et
 modèle dans la liste autorisée. Sinon, rien n'est fait : le refus est enregistré sur la demande,
 qui est close, et la conversation ne reprend pas. Une tâche programmée ou un objectif dont le run
 attendait la validation finit en échec, avec ce refus pour raison, comme un tour que la même
@@ -5884,7 +5884,7 @@ retrouver dans **Paramètres → Mots de passe** (voir le
 (section suivante) : sans lui, le serveur ne sert ni le formulaire ni l'écran. Les mots de passe
 enregistrés sont chiffrés par `KEY_ENCRYPTION_KEY`, comme le coffre.
 
-**La permission « Password manager »** (**Administration → Autorisations**, libellé encore en anglais ;
+**L'autorisation « Mots de passe enregistrés »** (**Administration → Autorisations** ;
 capacité `passwordManager`) est ouverte par défaut, comme les autres interrupteurs de l'écran. Elle se
 règle pour l'organisation, pour un rôle, et pour un groupe de l'annuaire, qui ne peut que l'ouvrir. Le
 serveur la lit à chaque usage : un changement vaut dès l'action suivante de chaque personne.
@@ -5951,9 +5951,9 @@ ouverte, le formulaire s'ouvre comme avant.
 
 **La permission « Connexions sans redemander »** (**Administration → Autorisations** ; capacité
 `savedLoginGrants`) est ouverte par défaut, comme les autres : elle n'autorise rien seule, chaque
-accord est un geste de la personne. Elle n'a d'effet que si « Password manager » est ouverte. Elle se
+accord est un geste de la personne. Elle n'a d'effet que si « Mots de passe enregistrés » est ouverte. Elle se
 règle pour l'organisation, un rôle ou un groupe, et se lit à chaque remplissage. **La fermer suspend
-les accords** des personnes pour qui elle se trouve fermée (de même pour « Password manager ») ; la
+les accords** des personnes pour qui elle se trouve fermée (de même pour « Mots de passe enregistrés ») ; la
 rouvrir ne les rétablit pas : chaque accord reprend à la prochaine connexion par le formulaire, case
 cochée. Un changement de rôle ou de groupe est vu au remplissage suivant, qui suspend alors l'accord.
 
@@ -6088,8 +6088,8 @@ IA ne joint aucun site : sa politique est une liste d'autorisation vide (« List
 de l'équipe uniquement », sans règle). Il ne joint que ce que vous ajoutez. La navigation, la lecture des pages
 trouvées par la recherche, la recherche de la barre d'adresse de son navigateur (qui va chez Qwant)
 et les commandes du terminal qui passent par son proxy sont refusées tant que le site n'est pas
-admis. La recherche par SearXNG, faite par le serveur, ne change pas. La capacité « Cloud network
-access » désactivée coupe tout, comme avant.
+admis. La recherche par SearXNG, faite par le serveur, ne change pas. L'autorisation « Accès à
+Internet des collègues IA » désactivée coupe tout, comme avant.
 
 **Où la régler.** **Administration → Ordinateurs → Réseau**. La ligne **Organisation** porte la
 politique de tout le monde ; tant qu'elle n'est pas posée, elle dit « Aucune politique : les
@@ -6340,7 +6340,7 @@ personne a connectées, pour la prévenir quand quelque chose l'attend, au plus 
 n'agit jamais sans demander. **Administration → Points de suivi** :
 
 - **Paramètres** : l'interrupteur **Points de suivi**, pour tout le monde, ouvert par défaut ; les
-  exceptions par rôle ou par groupe se règlent dans **Autorisations** (ligne « Check-ins »). La
+  exceptions par rôle ou par groupe se règlent dans **Autorisations** (ligne « Points de suivi »). La
   **Limite quotidienne** borne le nombre de points de suivi par jour, par collègue IA et par
   personne : 24 par défaut.
 - **Activité**, sur la **Période** choisie : combien de points de suivi ont tourné, les éléments

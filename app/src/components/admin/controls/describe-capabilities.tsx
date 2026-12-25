@@ -1,4 +1,3 @@
-import { de } from "@openbot/shared/elision";
 import {
   IconBuilding,
   IconChecklist,
@@ -464,7 +463,7 @@ export function PermissionsPreview({
         {data.activity.unmapped.length > 0 ? (
           <FieldDescription>
             {t(
-              `${PRODUCT} n'enregistre pas l'utilisation ${de(data.activity.unmapped.map((entry) => entry.title).join(", "))} : son utilisation récente n'est donc pas affichée.`,
+              `${PRODUCT} n'enregistre pas l'utilisation de ces autorisations : ${data.activity.unmapped.map((entry) => entry.title).join(", ")}. Leur utilisation récente n'est donc pas affichée.`,
               `${PRODUCT} doesn't record use of ${data.activity.unmapped.map((entry) => entry.title).join(", ")}, so recent use isn't shown for it.`,
             )}
           </FieldDescription>
