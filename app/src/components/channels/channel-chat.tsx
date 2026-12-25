@@ -434,8 +434,8 @@ function moreCalls(live: ToolCalls, stored: ToolCalls): ToolCalls {
   return stored.length > calls.length || longer ? stored : undefined;
 }
 
-/** Escouade (#2202) : après une relance, le temps que le serveur range ce tour. */
-const RETRY_PULL_AFTER_MS = 2000;
+/** Escouade (#2202) : après une relance dont le serveur n'annonce rien (un tour muet, une panne). */
+const RETRY_PULL_AFTER_MS = 10_000;
 
 /** How long a read-back waits before each read of the stored thread. */
 const READ_BACK_DELAYS_MS = [250, 750, 1500, 3000];
@@ -774,13 +774,26 @@ export function ChannelChat({
   // Mount reads and Bot refreshes share one ordering: only the newest read owns the notice.
   const historyReadVersion = useRef(0);
   /**
-   * Escouade (#2202) : les tours lancés par cette page. Le serveur écrit leur réponse dans la barre et
-   * nomme le tour : la page l'a déjà, et ne relit pas la conversation pour elle.
+   * Escouade (#2202) : les tours de cette page qu'elle a reçus jusqu'au bout, ou qu'on y a arrêtés. Le
+   * serveur écrit leur réponse dans la barre et nomme le tour : la page l'a déjà, et ne relit pas la
+   * conversation pour elle. Un tour coupé par le réseau n'y est pas : sa réponse est à relire.
    */
   const ownRuns = useRef(new Set<string>());
+  /** Le dernier tour parti d'ici. */
+  const lastRun = useRef<string | null>(null);
   /** Un « Réessayer » en cours, ou que le serveur range : aucune relecture ne remet la réponse qu'il vient de couper. */
   const retrying = useRef(false);
   const retryEnding = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Le serveur a rangé le nouveau tour, ou rien ne l'annoncera : la relecture suspendue est faite. */
+  const endRetry = useCallback(() => {
+    clearTimeout(retryEnding.current);
+    retrying.current = false;
+    if (!missedPull.current) return;
+    missedPull.current = false;
+    pullHistoryRef.current?.();
+  }, []);
+  /** Le tour de cette relance, une fois parti. */
+  const retryRun = useRef<string | null>(null);
   /** Une relecture est en route. */
   const pulling = useRef(false);
   /** Une relecture demandée ou coupée par la relance, à faire après elle. */
@@ -1023,13 +1036,28 @@ export function ChannelChat({
       });
     };
 
+    const hear = (activity: ChannelActivitySignature) => {
+      if (cancelled || isOwnTurn(activity)) return;
+      // L'annonce a devancé la fin du flux : lire maintenant doublerait les mots qui arrivent encore.
+      if (activity.tour === lastRun.current && turnsRef.current > 0) {
+        setTimeout(() => hear(activity), 500);
+        return;
+      }
+      setBotLinesHeard((heard) => heard + 1);
+      pull();
+    };
+
     const unsubscribe = queryClient.getQueryCache().subscribe(() => {
       const activity = authoredActivity();
       if (activity && !sameActivity(activity, lastSeen)) {
         lastSeen = activity;
-        if (isOwnTurn(activity)) return;
-        setBotLinesHeard((heard) => heard + 1);
-        pull();
+        if (
+          retrying.current &&
+          activity.tour !== undefined &&
+          activity.tour === retryRun.current
+        )
+          endRetry();
+        hear(activity);
       }
     });
     /*
@@ -1056,6 +1084,7 @@ export function ChannelChat({
     joinGatePromise,
     joinedPromise,
     runtimeAgentId,
+    endRetry,
   ]);
 
   // Tool calls from this conversation act on this coworker's own computer.
@@ -1519,12 +1548,17 @@ export function ChannelChat({
     const watching = target.subscribe({
       onRunInitialized: ({ input }) => {
         started = true;
+        lastRun.current = input.runId;
+        if (retrying.current) retryRun.current = input.runId;
+      },
+      onRunFinishedEvent: ({ input }) => {
         ownRuns.current.add(input.runId);
       },
       onRunFailed: () => {
         if (!onScreen.current) failedAway = true;
       },
-      onRunErrorEvent: () => {
+      onRunErrorEvent: ({ input }) => {
+        ownRuns.current.add(input.runId);
         if (!onScreen.current) failedAway = true;
       },
     });
@@ -2102,6 +2136,7 @@ export function ChannelChat({
     setStoppedByPerson(true);
     awaitingReply.current = false;
     stopEpoch.current++;
+    if (lastRun.current) ownRuns.current.add(lastRun.current);
     copilotkit.stopAgent({ agent });
   };
 
@@ -2139,6 +2174,7 @@ export function ChannelChat({
       : takeTurn(async () => {
           clearTimeout(retryEnding.current);
           retrying.current = true;
+          retryRun.current = null;
           // Une relecture déjà partie finirait après la coupe : elle est reprise après le tour.
           historyReadVersion.current++;
           missedPull.current ||= pulling.current;
@@ -2146,13 +2182,9 @@ export function ChannelChat({
             await runModel.beforeSend();
             return await deliver("", [], undefined, true);
           } finally {
-            // Le temps que le serveur range ce tour, qui remplace la réponse coupée.
-            retryEnding.current = setTimeout(() => {
-              retrying.current = false;
-              if (!missedPull.current) return;
-              missedPull.current = false;
-              pullHistoryRef.current?.();
-            }, RETRY_PULL_AFTER_MS);
+            // Jusqu'à l'annonce de ce tour : rangé, il remplace la réponse coupée.
+            if (retrying.current)
+              retryEnding.current = setTimeout(endRetry, RETRY_PULL_AFTER_MS);
           }
         });
   const retryLastRequest = useCallback(() => {

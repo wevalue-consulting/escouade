@@ -62,6 +62,8 @@ let gatewaySnapshot: readonly Message[] = [];
 let runRequests: { path: string; input: RunAgentInput }[] = [];
 let activityRequests: ActivityRequest[] = [];
 let runEvents: (input: RunAgentInput) => unknown[];
+/** Holds a run's stream until the test lets it go. */
+let holdRun: Promise<void> = Promise.resolve();
 let core: ReturnType<typeof useCopilotKit>["copilotkit"] | undefined;
 
 function CoreProbe() {
@@ -126,6 +128,7 @@ beforeAll(() => {
           input instanceof Request ? input : new Request(url, init);
         const body = RunAgentInputSchema.parse(await request.json());
         runRequests.push({ path: url.pathname, input: body });
+        await holdRun;
         return sse(runEvents(body));
       }
       if (/\/api\/channels\/[^/]+\/activity$/.test(url.pathname)) {
@@ -213,6 +216,7 @@ function mounting(
   gatewaySnapshot = snapshot;
   runRequests = [];
   activityRequests = [];
+  holdRun = Promise.resolve();
   runEvents = (input) => [
     { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
     { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
@@ -441,6 +445,50 @@ test.each([
   },
 );
 
+test("the server's line that beats the end of the stream is not read in the middle of it (#2202)", async () => {
+  const view = mounting(async () => stored([initial]), [initial]);
+  await view.findByText(initial.content);
+  let end = () => {};
+  const held = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  runEvents = (input) => [
+    ...says(input, "own", "Whole"),
+    { type: "TEXT_MESSAGE_END", messageId: "own" },
+    { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+  ];
+  holdRun = held;
+  await asks(view, "Go");
+  await waitFor(() => expect(runRequests).toHaveLength(1));
+  await announce(1, channel, await serverWrites("Whole"));
+  end();
+  await view.findByText("Whole");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  expect(historyReads).toHaveLength(1);
+});
+
+test("a turn cut off by the network is read back when the server says its reply (#2202)", async () => {
+  const view = mounting(async () => stored([initial]), [initial]);
+  await view.findByText(initial.content);
+  // The stream ends in the middle of the reply: no end of run ever arrives.
+  runEvents = (input) => says(input, "cut", "Half an ans");
+  await asks(view, "Go");
+  const line = await serverWrites("Half an answer, then the rest");
+  const request = currentAgent().messages.find(
+    (message) => message.role === "user",
+  ) as Message;
+  history = async () =>
+    stored([
+      initial,
+      request,
+      { id: "cut", role: "assistant", content: line.text },
+    ] as Message[]);
+  await announce(1, channel, line);
+  await view.findByText(line.text);
+});
+
 test("Retry is not undone by a read of the old reply, started before it or asked for meanwhile (#2202)", async () => {
   const half = {
     id: "half",
@@ -485,11 +533,13 @@ test("Retry is not undone by a read of the old reply, started before it or asked
   });
   done = true;
   const before = historyReads.length;
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 1600));
+  // The new turn's line says the server has stored it.
+  await announce(4, channel, {
+    ...(await serverWrites(whole.content)),
+    at: "2026-09-09T00:00:09.000Z",
   });
+  await waitFor(() => expect(historyReads.length).toBeGreaterThan(before));
   // The read it held back is made once the turn is over.
-  expect(historyReads.length).toBeGreaterThan(before);
   expect(currentAgent().messages.map(({ id }) => id)).toEqual([
     "initial",
     request.id,
