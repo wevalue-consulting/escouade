@@ -418,6 +418,14 @@ const MUTANTS: Mutant[] = [
     suites: [PDF_TEXT_SUITE],
   },
   {
+    name: "un appel de note après « 1 250 000 € » passe pour des centimes : « €12 »",
+    group: "exposants",
+    file: PDF_CHILD,
+    from: "/\\d[.,€]$/",
+    to: "/\\d\\s?[.,€]$/",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
     name: "un appel de note après une virgule passe pour des centimes : « 2027,³ » se lit « 2027,3 »",
     group: "exposants",
     file: PDF_CHILD,

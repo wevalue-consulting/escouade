@@ -280,9 +280,9 @@ describe("les exposants et les indices (#2219)", () => {
     );
   });
 
-  test("les centimes montés d'un prix restent des centimes ; un appel de note après une date, non", async () => {
+  test("les centimes montés d'un prix restent des centimes ; un appel de note après une date ou un montant, non", async () => {
     expect(await lu(pdfFixtures.raisedCents())).toBe(
-      "[Page 1 sur 1]\n9,99 EUR\n19.50 EUR\n9€99\n29,90 €\nen 2027,³ puis 2028¹²",
+      "[Page 1 sur 1]\n9,99 EUR\n19.50 EUR\n9€99\n29,90 €\nen 2027,³ puis 2028¹²\n1 250 000 €¹²",
     );
   });
 

@@ -937,8 +937,8 @@ export const pdfFixtures = {
   /**
    * Escouade (#2219) : des exposants et des indices, chaque morceau posé à sa place dans son propre
    * bloc de texte (« 10 » fait 12,232 points en Helvetica 11, « 100 m » 30,572, « CO » 16,5), en 7
-   * points, montés de 3,7 points ou descendus de 1,8 ; puis un petit corps sur la ligne. Sous `scale`, la même page écrite sous une autre
-   * échelle, ou tournée.
+   * points, montés de 3,7 points ou descendus de 1,8 ; puis un petit corps sur la ligne. Sous `scale`,
+   * la même page écrite sous une autre échelle, tournée ou penchée.
    */
   scripts: (scale?: FixtureScale) =>
     buildPdf({
@@ -1022,7 +1022,7 @@ export const pdfFixtures = {
     }),
   /**
    * Escouade (#2219) : des prix aux centimes montés, sans la virgule, puis avec elle, puis autour
-   * de « € » (`0x80` en WinAnsi) ; puis deux appels de note, qui ne sont pas des centimes.
+   * de « € » (`0x80` en WinAnsi) ; puis des appels de note, qui ne sont pas des centimes.
    */
   raisedCents: () =>
     buildPdf({
@@ -1052,6 +1052,10 @@ export const pdfFixtures = {
               [11, 0, "en 2027,"],
               [7, 0, "3", 3.7],
               [11, 0, " puis 2028"],
+              [7, 0, "12", 3.7],
+            ],
+            [
+              [11, 0, "1 250 000 \x80"],
               [7, 0, "12", 3.7],
             ],
           ],

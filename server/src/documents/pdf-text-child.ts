@@ -207,11 +207,11 @@ function scriptOf(
 /**
  * Les centimes d'un prix, souvent montés eux aussi : « 9,99 € » reste un prix, et ne devient pas
  * « 9,⁹⁹ € ». Deux chiffres juste, après un nombre et sa virgule (ou « € »), ou avec elle : un appel de
- * note après une date (« 2027³ ») n'en est pas.
+ * note après une date (« 2027³ ») ou un montant (« 1 250 €¹² », avec son espace) n'en est pas.
  */
 function isCents(before: string, raised: string): boolean {
   return (
-    (/\d\s?[.,€]$/.test(before) && /^\d\d(?:\s?€)?$/.test(raised.trim())) ||
+    (/\d[.,€]$/.test(before) && /^\d\d(?:\s?€)?$/.test(raised.trim())) ||
     (/\d$/.test(before) && /^[.,€]\d\d(?:\s?€)?$/.test(raised.trim()))
   );
 }
