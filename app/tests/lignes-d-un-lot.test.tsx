@@ -10,6 +10,7 @@ import {
 import { REFUS_DEPOT } from "@openbot/shared/lasuite-drive";
 import { cleanup, render } from "@testing-library/react";
 import { ServerToolLine } from "../src/components/channels/chat-transcript";
+import { EarlierSteps } from "../src/components/channels/sujet-separation";
 import { StepRow, stepDetails } from "../src/components/channels/tool-activity";
 import { setLocale } from "../src/lib/i18n";
 import { sujetDeLEcriture } from "../src/lib/plugins/nom-du-fichier";
@@ -117,4 +118,37 @@ test("repliée avec d'autres, une étape dit de même qui l'a refusée", () => {
   expect(statut(`${REFUSAL_MARKER} ${APPEL_COUPE_PAR_UNE_ATTENTE}`)).toContain(
     "Non exécuté",
   );
+});
+
+test("un courriel arrêté par une autre carte n'est pas un « envoi incertain », et refusé il le dit", () => {
+  const envoi = { name: "mcp__messagerie__send_mail", args: "{}" };
+  const coupe = ligne(
+    `${REFUSAL_MARKER} ${APPEL_COUPE_PAR_UNE_ATTENTE}`,
+    envoi,
+  );
+  expect(coupe).toBe("Envoyer un courriel, non exécuté");
+  cleanup();
+  expect(ligne(DECLINED_BY_PERSON, envoi)).toBe("Refusé : Envoyer un courriel");
+});
+
+test("dans un sujet précédent, un refus n'est pas un problème, et les documents sont nommés", () => {
+  setLocale("fr");
+  const depot = (id: string, result: string) =>
+    ({
+      kind: "tool",
+      id,
+      toolCall: {
+        id,
+        type: "function",
+        function: { name: DEPOT, arguments: args },
+      },
+      result,
+    }) as Parameters<typeof stepDetails>[0];
+  const { container, rerender } = render(
+    <EarlierSteps steps={[depot("a", DECLINED_BY_PERSON)]} />,
+  );
+  expect(container.textContent).not.toContain("problème");
+  expect(container.textContent).toContain("copie-07.md dans Fichiers");
+  rerender(<EarlierSteps steps={[depot("a", `${REFUSAL_MARKER} Règle.`)]} />);
+  expect(container.textContent).toContain("1 problème");
 });

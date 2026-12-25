@@ -148,6 +148,7 @@ import {
 import {
   agendaForPerson,
   asText,
+  coupeParUneCarte,
   doneByYou,
   forDisplay,
   isEventTool,
@@ -2640,6 +2641,7 @@ export function ServerToolLine({
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
   const reason = refusalOf(answer);
   const refused = reason !== undefined;
+  const declined = reason !== undefined && declinedByPerson(reason);
   // Asked for a tool it was never offered: it didn't work, and what the runtime said was for the model.
   const unoffered = unofferedTool(result);
   /*
@@ -2702,8 +2704,22 @@ export function ServerToolLine({
   // Aucun reçu privé rattaché à cet envoi. Le texte brut du connecteur
   // ne prouve rien, même si un ancien appel annonçait un succès.
   if (name === SEND_MAIL_TOOL && !running) {
+    // Escouade (#2208) : arrêté par la carte d'une autre étape, rien n'est parti : pas « envoi incertain ».
+    if (coupeParUneCarte(answer))
+      return (
+        <ToolLine label={label} unfinished="not-run">
+          <p>{outcomeForPerson(answer ?? "")}</p>
+        </ToolLine>
+      );
     if (refused || invalid || unoffered)
-      return <ToolLine label={label} refused={refused} failed={!refused} />;
+      return (
+        <ToolLine
+          label={label}
+          refused={refused}
+          declined={declined}
+          failed={!refused}
+        />
+      );
     const words = mailWords("uncertain");
     return (
       <ToolLine label={words.label}>
@@ -2798,7 +2814,7 @@ export function ServerToolLine({
       {...(refused ? { attempted: ownToolAttempt(name) ?? undefined } : {})}
       label={label}
       refused={refused}
-      declined={reason !== undefined && declinedByPerson(reason)}
+      declined={declined}
       failed={failed}
       {...(unfinished ? { unfinished } : {})}
       running={running}

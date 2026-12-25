@@ -45,7 +45,10 @@ import { ColleagueFace } from "@/components/agents/colleague-face";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
 import { useColleagueState } from "@/lib/agents/colleague-state";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { sujetDeLaLecture } from "@/lib/plugins/nom-du-fichier";
+import {
+  sujetDeLaLecture,
+  sujetDeLEcriture,
+} from "@/lib/plugins/nom-du-fichier";
 import { botOfAgent, useBotOnScreen } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import {
@@ -470,6 +473,12 @@ function readableInputs(
     .map(([key, value]) => [key, inputValue(value)] as [string, string]);
 }
 
+/** Escouade (#2208) : les étapes qui ont buté. Le refus de la personne est son choix, pas un problème. */
+export function problemesDe(steps: readonly StepDetails[]): number {
+  return steps.filter((step) => step.failed || (step.refused && !step.declined))
+    .length;
+}
+
 export function stepDetails(step: ToolItem): StepDetails {
   return detailsOf(step, new Map());
 }
@@ -626,7 +635,10 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   const role = researchRoleOfTool(server, rest.join("__"));
   const { label, detail: application } = readToolName(name);
   // Escouade (#2131) : une lecture de Fichiers nomme son fichier, réussie ou non.
-  const detail = sujetDeLaLecture(name, args, answer, application);
+  // Escouade (#2208) : une écriture dans Docs ou Fichiers aussi. Seule la conversation en cours a le reçu.
+  const detail =
+    sujetDeLEcriture(name, args, undefined, application) ??
+    sujetDeLaLecture(name, args, answer, application);
   const urls = role === "fetch" ? urlsOf(args) : [];
   const sources =
     role && !outcome.failed && !refused && !unfinished && body
@@ -1436,10 +1448,7 @@ export function ToolActivity({
   const working = pendingSubtasks.filter(
     (step) => !estUneConsultation(step),
   ).length;
-  // Escouade (#2208) : le refus de la personne est son choix, pas un problème.
-  const issues = steps.filter(
-    (step) => step.failed || (step.refused && !step.declined),
-  ).length;
+  const issues = problemesDe(steps);
   /*
    * Escouade (#540) : la consultation se voit. La ligne porte la tête de chaque spécialiste consulté,
    * avec son état, à la place de l'icône des sous-tâches quand toutes en sont.

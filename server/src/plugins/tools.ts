@@ -805,7 +805,7 @@ export async function grantedTools(
 
 /**
  * Escouade (#1995) : un appel coupé parce qu'une autre étape attend la personne, avec la marque d'un
- * refus : la conversation le dessine « Bloqué », et dit la phrase dans les mots de la personne
+ * refus : la conversation le dessine « non exécuté » (#2208), et dit la phrase dans les mots de la personne
  * (`outcomeForPerson`). Le même texte, que l'appel ait été coupé dans la file, avant sa carte ou
  * pendant une lecture.
  */

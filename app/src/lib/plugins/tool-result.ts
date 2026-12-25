@@ -47,7 +47,7 @@ export function isEventTool(name: string) {
 export const REFUSAL_MARKER = "Refused.";
 
 /** Escouade (#2208) : cet appel s'est arrêté parce qu'une autre étape attendait la personne (#1995). */
-const coupeParUneCarte = (answer: string) =>
+export const coupeParUneCarte = (answer: string | undefined) =>
   answer === `${REFUSAL_MARKER} ${APPEL_COUPE_PAR_UNE_ATTENTE}`;
 
 /**
