@@ -2641,7 +2641,6 @@ export function ServerToolLine({
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
   const reason = refusalOf(answer);
   const refused = reason !== undefined;
-  const declined = reason !== undefined && declinedByPerson(reason);
   // Asked for a tool it was never offered: it didn't work, and what the runtime said was for the model.
   const unoffered = unofferedTool(result);
   /*
@@ -2701,6 +2700,7 @@ export function ServerToolLine({
         <p>{depot.detail}</p>
       </ToolLine>
     );
+  const declined = reason !== undefined && declinedByPerson(reason);
   // Aucun reçu privé rattaché à cet envoi. Le texte brut du connecteur
   // ne prouve rien, même si un ancien appel annonçait un succès.
   if (name === SEND_MAIL_TOOL && !running) {
