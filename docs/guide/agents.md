@@ -1021,6 +1021,15 @@ cette déclaration est prioritaire. Renommer une autre archive en `.xlsx` ne suf
   n'est pas lu, pas plus qu'une forme masquée ancrée dans la cellule.
 - **Un lien vers un autre classeur n'est jamais suivi.** Le collègue IA est prévenu qu'il y en a ; la
   valeur qui en vient est celle que le classeur a gardée.
+- **L'unité qu'un format écrit à côté d'un nombre est lue** (#2200) : `1234.5 k€`, `12 agents`, `Lot 5`.
+  Le nombre reste celui que la cellule contient. Un format qui montre des milliers ou des millions est dit
+  comme tel, `1234500 (affiché en milliers : « k€ »)` : la cellule contient bien 1 234 500, et non
+  1 234 500 k€. Des chiffres écrits par le format lui-même sont dits à part :
+  `5 (affiché « … 000 € »)`. Un format de date, un mot affiché à la place d'un nombre (« néant ») et les symboles des
+  formats de monnaie intégrés d'Excel, qui dépendent du poste, ne sont pas rendus.
+- **L'en-tête et le pied de page imprimés d'une feuille sont lus** (#2200), avant ses valeurs : ils portent
+  souvent « Montants en milliers d'euros ». Le numéro de page, la date et le nom du fichier n'y sont pas, et un en-tête que
+  la feuille garde sans l'imprimer non plus.
 - Les cellules fusionnées et les commentaires des cellules suivent les valeurs. Les dates sont
   écrites `2027-03-01`, les pourcentages avec leur lecture (`0.15 (15 %)`).
 - **Une durée est lue en heures** (#1774). Une cellule Excel au format de durée (`[h]:mm`,

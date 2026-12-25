@@ -59,6 +59,18 @@ import {
   type WordEditRestriction,
 } from "./restriction-modification";
 import {
+  adds,
+  excelNumberFormat,
+  excelPageParts,
+  type NumberFormat,
+  type NumberUnit,
+  numberCondition,
+  pageMention,
+  unitFor,
+  unitText,
+  withUnit,
+} from "./unites-classeur";
+import {
   hasCompoundFileSignature,
   hasZipSignature,
   openZip,
@@ -3540,6 +3552,13 @@ class SheetOutput {
     );
   }
 
+  /** #2200 : ce que la feuille imprime en haut et en bas de chaque page. */
+  pageMentions(header: string, footer: string): void {
+    if (this.skipping) return;
+    if (header !== "") this.block(`En-tête de page de la feuille : ${header}`);
+    if (footer !== "") this.block(`Pied de page de la feuille : ${footer}`);
+  }
+
   cell(column: number, row: number, line: string): void {
     if (this.writer.full || this.before(column, row)) return;
     this.writer.add({ text: line, list: true });
@@ -3716,10 +3735,14 @@ function richTexts(bytes: Uint8Array | null, item: string): string[] {
 }
 
 /** Les formats des cellules d'un classeur : pour chaque style (`s`), date, pour cent, ou rien. */
-function readXlsxStyles(bytes: Uint8Array | null): CellFormat[] {
+function readXlsxStyles(
+  bytes: Uint8Array | null,
+  units: (NumberFormat | null)[],
+): CellFormat[] {
   const kinds: CellFormat[] = [];
   if (!bytes) return kinds;
   const custom = new Map<number, string>();
+  const formats = new Map<number, NumberFormat | null>();
   let inCellXfs = false;
   parseXml(bytes, {
     open(name, attributes) {
@@ -3730,6 +3753,13 @@ function readXlsxStyles(bytes: Uint8Array | null): CellFormat[] {
       else if (name === "x:xf" && inCellXfs) {
         const id = intAttribute(attributes.numFmtId) ?? 0;
         const code = custom.get(id);
+        // Un même format sert à des milliers de styles : il se lit une fois.
+        let unit = formats.get(id);
+        if (unit === undefined) {
+          unit = code === undefined ? null : excelNumberFormat(code);
+          formats.set(id, unit);
+        }
+        units.push(unit);
         kinds.push(
           code !== undefined
             ? formatKind(code)
@@ -3749,6 +3779,59 @@ function readXlsxStyles(bytes: Uint8Array | null): CellFormat[] {
     text() {},
   });
   return kinds;
+}
+
+/**
+ * Escouade (#2200) : l'en-tête et le pied de page d'une feuille Excel. Ils suivent les cellules dans le
+ * fichier, mais se disent avant elles : une feuille coupée garde ainsi « Montants en milliers d'euros ».
+ * Seul leur élément est relu, trouvé à son nom.
+ */
+function xlsxPageMentions(bytes: Uint8Array): [string, string] {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const end = buffer.lastIndexOf("headerFooter>");
+  const start = buffer.lastIndexOf("headerFooter", end - 1);
+  if (end < 0 || start < 0 || end - start > 100_000) return ["", ""];
+  // Une vue personnalisée a son propre en-tête : la feuille imprime le sien, écrit après elles.
+  if (start < buffer.lastIndexOf("customSheetViews>")) return ["", ""];
+  const header: string[] = [];
+  const footer: string[] = [];
+  let into: string[] | null = null;
+  let first = false;
+  let even = false;
+  let code = "";
+  const xml = `<a><${buffer.toString("utf8", start, end)}headerFooter></a>`;
+  parseXml(
+    // Le préfixe de l'élément est resté avant `start` : ses enfants seuls comptent.
+    Buffer.from(
+      xml.replace(/<\/(?:[\w.-]+:)?headerFooter>/, "</headerFooter>"),
+    ),
+    {
+      open(name, attributes) {
+        code = "";
+        if (name.endsWith("headerFooter")) {
+          // Sans ces attributs, Excel garde les en-têtes de première page et de page paire, sans les
+          // imprimer.
+          first = ooxmlTrue(attributes.differentFirst);
+          even = ooxmlTrue(attributes.differentOddEven);
+          return;
+        }
+        const printed = /first(?:Header|Footer)$/.test(name)
+          ? first
+          : !/even(?:Header|Footer)$/.test(name) || even;
+        if (!printed) into = null;
+        else if (name.endsWith("Header")) into = header;
+        else into = name.endsWith("Footer") ? footer : null;
+      },
+      text(text) {
+        code += text;
+      },
+      close() {
+        into?.push(...excelPageParts(code));
+        into = null;
+      },
+    },
+  );
+  return [pageMention(header), pageMention(footer)];
 }
 
 /** Les commentaires d'une feuille Excel (`x:comment`), avec leur cellule et leur auteur. */
@@ -3831,6 +3914,8 @@ class XlsxSheetReader implements XmlHandler {
     private readonly reference: string,
     private readonly strings: string[],
     private readonly styles: CellFormat[],
+    /** #2200 : ce que le format de chaque style écrit autour d'un nombre. */
+    private readonly units: readonly (NumberFormat | null)[],
     private readonly date1904: boolean,
     private readonly sheetHidden: boolean,
   ) {}
@@ -4003,9 +4088,11 @@ class XlsxSheetReader implements XmlHandler {
             ? (excelDate(number, this.date1904) ?? shownNumber(number))
             : kind === "duration"
               ? (excelDuration(number) ?? shownNumber(number))
-              : kind === "percent"
-                ? percentOf(number)
-                : shownNumber(number);
+              : withUnit(
+                  kind === "percent" ? percentOf(number) : shownNumber(number),
+                  unitFor(this.units[cell.style], Number(number)),
+                  kind === "percent",
+                );
       }
     }
     if (value === null && formula === null) return;
@@ -4089,7 +4176,8 @@ function readXlsx(
   const count = output.count;
   output.preamble(hidden, unread, links);
   const strings = richTexts(partOf(firstOfType("sharedStrings")), "x:si");
-  const styles = readXlsxStyles(partOf(firstOfType("styles")));
+  const units: (NumberFormat | null)[] = [];
+  const styles = readXlsxStyles(partOf(firstOfType("styles")), units);
 
   for (const [done, sheet] of readable.entries()) {
     // La place a manqué entre deux feuilles (fusions, feuille illisible, en-tête) : les suivantes ne
@@ -4110,12 +4198,14 @@ function readXlsx(
       output.sheetDone();
       continue;
     }
+    output.pageMentions(...xlsxPageMentions(bytes));
     const reference = sheetReference(sheet.name);
     const reader = new XlsxSheetReader(
       output,
       reference,
       strings,
       styles,
+      units,
       date1904,
       sheet.hidden,
     );
@@ -4166,8 +4256,25 @@ const ODS_LINKS: ReadonlySet<string> = new Set([
  * renvoient à un style de données, directement ou par leur parent.
  */
 type OdsFormats = {
-  data: Map<string, { shows: boolean; maps: string[] }>;
+  data: Map<string, OdsDataStyle>;
   cells: Map<string, { data?: string; parent?: string }>;
+  /** #2200 : ce que chaque style de cellule écrit autour d'un nombre, une fois cherché. */
+  units: Map<string, NumberFormat | null>;
+};
+
+type OdsDataStyle = {
+  shows: boolean;
+  maps: string[];
+  /** #2200 : la condition de chaque format de `maps`. */
+  conditions: string[];
+  before: string;
+  after: string;
+  divisor: number;
+  number: boolean;
+  /** Un format en pour cent : son « % » est celui d'un nombre multiplié par cent. */
+  percent: boolean;
+  /** Le format écrit autre chose que son symbole de monnaie. */
+  words: boolean;
 };
 
 /** Les sortes de styles de données (formats de nombre) d'OpenDocument. */
@@ -4183,15 +4290,26 @@ const ODS_DATA_STYLES: ReadonlySet<string> = new Set([
 
 /** Lit les formats de nombre et les styles de cellule d'une partie (`styles.xml`, `content.xml`). */
 function odsFormatsHandler(formats: OdsFormats): XmlHandler {
-  let data: { shows: boolean; maps: string[] } | null = null;
+  let data: OdsDataStyle | null = null;
   let inText = false;
+  let inSymbol = false;
   return {
     open(name, attributes) {
       if (ODS_DATA_STYLES.has(name)) {
         const id = attributes["style:name"];
         data = id === undefined ? null : (formats.data.get(id) ?? null);
         if (id !== undefined && data === null) {
-          data = { shows: false, maps: [] };
+          data = {
+            shows: false,
+            maps: [],
+            conditions: [],
+            before: "",
+            after: "",
+            divisor: 1,
+            number: false,
+            percent: name === "number:percentage-style",
+            words: false,
+          };
           formats.data.set(id, data);
         }
         return;
@@ -4214,17 +4332,34 @@ function odsFormatsHandler(formats: OdsFormats): XmlHandler {
       // pour vide à tort, et la cellule dite masquée de trop, jamais de moins.
       if (name === "style:map") {
         const target = attributes["style:apply-style-name"];
-        if (target !== undefined && data.maps.length < 8)
+        if (target !== undefined && data.maps.length < 8) {
           data.maps.push(target);
+          data.conditions.push(attributes["style:condition"] ?? "");
+        }
       } else if (name === "number:text") inText = true;
       else if (name.startsWith("number:")) data.shows = true;
+      if (name === "number:currency-symbol") inSymbol = true;
+      else if (
+        name === "number:number" ||
+        name === "number:fraction" ||
+        name === "number:scientific-number"
+      ) {
+        data.number = true;
+        const factor = Number(attributes["number:display-factor"] ?? 1);
+        if (factor >= 1 && factor <= 1e12) data.divisor = factor;
+      }
     },
     close(name) {
       if (ODS_DATA_STYLES.has(name)) data = null;
       else if (name === "number:text") inText = false;
+      else if (name === "number:currency-symbol") inSymbol = false;
     },
     text(text) {
       if (data && inText && text.trim() !== "") data.shows = true;
+      if (!data || (!inText && !inSymbol)) return;
+      if (inText && unitText(text) !== "") data.words = true;
+      if (data.number) data.after = `${data.after}${text}`.slice(0, 200);
+      else data.before = `${data.before}${text}`.slice(0, 200);
     },
   };
 }
@@ -4272,6 +4407,45 @@ function odsFormatHides(
   return false;
 }
 
+/** #2200 : ce que le format d'un style de cellule écrit autour d'un nombre. */
+function odsUnits(
+  formats: OdsFormats,
+  name: string | undefined,
+): NumberFormat | null {
+  if (name === undefined) return null;
+  const known = formats.units.get(name);
+  if (known !== undefined) return known;
+  let style = formats.cells.get(name);
+  for (let hops = 0; style && style.data === undefined && hops < 16; hops++)
+    style = formats.cells.get(style.parent ?? "");
+  const base = formats.data.get(style?.data ?? "");
+  const unitOf = (data: OdsDataStyle): NumberUnit | null =>
+    data.number
+      ? {
+          before: unitText(data.before),
+          // Sans la multiplication, « 0.2 % » se tromperait d'un facteur cent.
+          after: unitText(
+            data.percent ? data.after.replace(/%/g, "") : data.after,
+          ),
+          currencyOnly: !data.words,
+          divisor: data.divisor,
+        }
+      : null;
+  const format = base
+    ? [
+        ...base.maps.flatMap((target, at) => {
+          const data = formats.data.get(target);
+          const holds = numberCondition(base.conditions[at] ?? "");
+          return data && holds ? [{ holds, unit: unitOf(data) }] : [];
+        }),
+        { holds: null, unit: unitOf(base) },
+      ]
+    : [];
+  const kept = adds(format) ? format : null;
+  formats.units.set(name, kept);
+  return kept;
+}
+
 /**
  * Le premier passage sur un classeur OpenDocument : ses feuilles, celles qu'un style masque, ses
  * liens vers d'autres fichiers (comptés, jamais suivis), et les styles de texte de `content.xml`
@@ -4281,8 +4455,15 @@ function odsSheets(
   content: Uint8Array,
   styles: OdtStyles,
   formats: OdsFormats,
-): { names: string[]; hidden: Set<number>; links: number } {
+): {
+  names: string[];
+  hidden: Set<number>;
+  links: number;
+  /** #2200 : la page maîtresse de chaque style de feuille. */
+  masterPages: Map<string, string>;
+} {
   const hiddenStyles = new Set<string>();
+  const masterPages = new Map<string, string>();
   const tables: Array<{ name: string; style: string }> = [];
   const textStyles = bothHandlers(
     odtStylesHandler(styles),
@@ -4298,9 +4479,11 @@ function odsSheets(
         inStyles++;
       else if (inStyles > 0) textStyles.open(name, attributes);
       if (ODS_LINKS.has(name)) links++;
-      if (name === "style:style" && attributes["style:family"] === "table")
+      if (name === "style:style" && attributes["style:family"] === "table") {
         style = attributes["style:name"] ?? null;
-      else if (name === "style:table-properties" && style !== null) {
+        const page = attributes["style:master-page-name"];
+        if (style !== null && page !== undefined) masterPages.set(style, page);
+      } else if (name === "style:table-properties" && style !== null) {
         if (attributes["table:display"] === "false") hiddenStyles.add(style);
       } else if (name === "table:table") {
         // Une feuille d'une feuille n'existe pas : un `table:table` imbriqué (dans une forme) ne compte pas.
@@ -4328,7 +4511,12 @@ function odsSheets(
   for (const [position, table] of tables.entries()) {
     if (hiddenStyles.has(table.style)) hidden.add(position);
   }
-  return { names: tables.map((table) => table.name), hidden, links };
+  return {
+    names: tables.map((table) => table.name),
+    hidden,
+    links,
+    masterPages,
+  };
 }
 
 /**
@@ -4369,7 +4557,7 @@ type OdsCell = {
   empty: boolean;
   /** Son propre style a-t-il un format qui ne montre rien ? `undefined` : elle n'a pas de style. */
   format: boolean | undefined;
-  line: (reference: string, mark: CellMark) => string;
+  line: (reference: string, mark: CellMark, column: number) => string;
 };
 
 /**
@@ -4390,6 +4578,9 @@ class OdsReader implements XmlHandler {
   private formatColumns = new ColumnFlags();
   /** Le style par défaut des cellules de la ligne ne montre rien. */
   private rowFormat = false;
+  /** #2200 : le style par défaut de chaque colonne et de la ligne, que LibreOffice n'écrit pas aux cellules. */
+  private columnStyles: { last: number; style: string | undefined }[] = [];
+  private rowStyle: string | undefined;
   private readonly formatMemo = new Map<string, boolean>();
   private columnCursor = 0;
   private cells: OdsCell[] = [];
@@ -4419,7 +4610,21 @@ class OdsReader implements XmlHandler {
     private readonly names: string[],
     private readonly styles: OdtStyles,
     private readonly formats: OdsFormats,
+    /** #2200 : l'en-tête et le pied de page de chaque style de feuille. */
+    private readonly mentions: ReadonlyMap<string, [string, string]>,
   ) {}
+
+  /** #2200 : le style par défaut d'une colonne ; les plages se suivent, de gauche à droite. */
+  private columnStyle(column: number): string | undefined {
+    let from = 0;
+    let to = this.columnStyles.length;
+    while (from < to) {
+      const middle = (from + to) >> 1;
+      if ((this.columnStyles[middle]?.last ?? 0) < column) from = middle + 1;
+      else to = middle;
+    }
+    return this.columnStyles[from]?.style;
+  }
 
   /** Le style de cellule `name` ne montre rien (`;;;`) ? Une fois par style. */
   private formatHides(name: string | undefined): boolean {
@@ -4443,10 +4648,17 @@ class OdsReader implements XmlHandler {
       this.row = 0;
       this.hiddenColumns = new ColumnFlags();
       this.formatColumns = new ColumnFlags();
+      this.columnStyles = [];
       this.columnCursor = 0;
       this.merges = [];
       this.mergeCount = 0;
       this.output.sheet(sheet, this.sheetHidden);
+      this.output.pageMentions(
+        ...(this.mentions.get(attributes["table:style-name"] ?? "") ?? [
+          "",
+          "",
+        ]),
+      );
       return;
     }
     if (this.depth !== 1) return;
@@ -4504,6 +4716,10 @@ class OdsReader implements XmlHandler {
           this.hiddenColumns.add(first, this.columnCursor);
         if (this.formatHides(attributes["table:default-cell-style-name"]))
           this.formatColumns.add(first, this.columnCursor);
+        this.columnStyles.push({
+          last: this.columnCursor,
+          style: attributes["table:default-cell-style-name"],
+        });
         return;
       }
       case "table:table-row":
@@ -4519,6 +4735,7 @@ class OdsReader implements XmlHandler {
         this.rowHidden =
           attributes["table:visibility"] === "collapse" ||
           attributes["table:visibility"] === "filter";
+        this.rowStyle = attributes["table:default-cell-style-name"];
         this.rowFormat = this.formatHides(
           attributes["table:default-cell-style-name"],
         );
@@ -4652,6 +4869,8 @@ class OdsReader implements XmlHandler {
       ? oneLineValue(rawFormula.replace(/^(?:of|ooow|msoxl):/, ""), 1_000)
       : null;
     let value: string | null;
+    // #2200 : le nombre, si la cellule en est un : son format peut lui ajouter une unité.
+    const raw = Number(attributes["office:value"] ?? Number.NaN);
     switch (type) {
       case "float":
         value = shownNumber(
@@ -4707,8 +4926,36 @@ class OdsReader implements XmlHandler {
       repeat,
       empty: value === null && formula === null,
       format: style === undefined ? undefined : this.formatHides(style),
-      line: (reference, mark) =>
-        cellLine(reference, value ?? "valeur non enregistrée", formula, mark),
+      line: (reference, mark, column) => {
+        const written = unitFor(
+          odsUnits(
+            this.formats,
+            style ?? this.rowStyle ?? this.columnStyle(column),
+          ),
+          raw,
+        );
+        const currency =
+          type === "currency" && attributes["office:currency"] !== undefined;
+        // La monnaie se dit une fois : par la cellule (« EUR »), ou par un format qui en dit plus
+        // (« k€ »).
+        const unit =
+          written && currency && written.currencyOnly
+            ? { ...written, before: "", after: "" }
+            : written;
+        const said = unit !== null && unit.before + unit.after !== "";
+        const shown =
+          value !== null && said && currency
+            ? shownNumber(oneLineValue(attributes["office:value"] ?? "", 50))
+            : value;
+        return cellLine(
+          reference,
+          shown === null
+            ? "valeur non enregistrée"
+            : withUnit(shown, unit, type === "percentage"),
+          formula,
+          mark,
+        );
+      },
     });
     this.column += repeat;
   }
@@ -4742,12 +4989,80 @@ class OdsReader implements XmlHandler {
           this.output.cell(
             column,
             row,
-            cell.line(reference, cellMark(this.sheetHidden, hidden)),
+            cell.line(reference, cellMark(this.sheetHidden, hidden), column),
           );
         }
       }
     }
   }
+}
+
+/** Ce qu'un en-tête de feuille calcule : la page, la date, le nom de la feuille ou du fichier. */
+const ODS_PAGE_FIELDS: ReadonlySet<string> = new Set([
+  "text:page-number",
+  "text:page-count",
+  "text:sheet-name",
+  "text:file-name",
+  "text:title",
+  "text:date",
+  "text:time",
+]);
+
+/**
+ * Escouade (#2200) : l'en-tête et le pied de page de chaque style de feuille, par sa page maîtresse.
+ * Celui que la page ne montre pas (`style:display="false"`) ne se dit pas.
+ */
+function odsPageMentions(
+  masterPages: ReadonlyMap<string, string>,
+  stylesBytes: Uint8Array | null,
+): Map<string, [string, string]> {
+  const found = new Map<string, [string, string]>();
+  if (!stylesBytes) return found;
+  const pages = new Map<string, { header: string[]; footer: string[] }>();
+  let page: { header: string[]; footer: string[] } | null = null;
+  let into: string[] | null = null;
+  let skip = 0;
+  parseXml(stylesBytes, {
+    open(name, attributes) {
+      if (skip > 0) skip++;
+      else if (name === "style:master-page") {
+        page = { header: [], footer: [] };
+        pages.set(attributes["style:name"] ?? "", page);
+      } else if (page && into === null) {
+        const kind = ODF_MARGINS.get(name);
+        if (kind === undefined) return;
+        if ((attributes["style:display"] ?? "").trim() === "false") skip = 1;
+        else into = page[kind];
+      } else if (into && ODS_PAGE_FIELDS.has(name)) skip = 1;
+      else if (into && name === "text:p") into.push("");
+      else if (
+        into &&
+        (name === "text:s" || name === "text:tab" || name === "text:line-break")
+      )
+        extendLast(into, " ");
+    },
+    close(name) {
+      if (skip > 0) skip--;
+      else if (name === "style:master-page") page = null;
+      else if (ODF_MARGINS.has(name)) into = null;
+    },
+    text(text) {
+      if (skip === 0 && into) extendLast(into, text);
+    },
+  });
+  const mentions = new Map<string, [string, string]>();
+  for (const [name, { header, footer }] of pages)
+    mentions.set(name, [pageMention(header), pageMention(footer)]);
+  for (const [style, name] of masterPages) {
+    const mention = mentions.get(name);
+    if (mention) found.set(style, mention);
+  }
+  return found;
+}
+
+/** Ajoute à la dernière ligne, s'il y en a une. */
+function extendLast(lines: string[], text: string): void {
+  if (lines.length > 0) lines[lines.length - 1] += text;
 }
 
 function readOds(
@@ -4756,7 +5071,11 @@ function readOds(
   start: SheetStart | null,
 ): SheetsResult {
   const styles = newOdtStyles();
-  const formats: OdsFormats = { data: new Map(), cells: new Map() };
+  const formats: OdsFormats = {
+    data: new Map(),
+    cells: new Map(),
+    units: new Map(),
+  };
   const stylesName = entryName(zip, "styles.xml");
   const stylesBytes = stylesName ? readXml(zip, stylesName) : null;
   if (stylesBytes) {
@@ -4768,7 +5087,11 @@ function readOds(
   const contentName = entryName(zip, "content.xml");
   const content = contentName ? readXml(zip, contentName) : null;
   if (!content) throw new ZipRefusal("malformed");
-  const { names, hidden, links } = odsSheets(content, styles, formats);
+  const { names, hidden, links, masterPages } = odsSheets(
+    content,
+    styles,
+    formats,
+  );
   const output = new SheetOutput(writer, names.length, start);
   const count = output.count;
   // Une feuille d'avant le départ (#658) n'est pas lue : l'en-tête ne la dit pas « lue ».
@@ -4780,7 +5103,15 @@ function readOds(
     [],
     links,
   );
-  const reader = new OdsReader(output, hidden, names, styles, formats);
+  const mentions = odsPageMentions(masterPages, stylesBytes);
+  const reader = new OdsReader(
+    output,
+    hidden,
+    names,
+    styles,
+    formats,
+    mentions,
+  );
   const cut = readPart(content, reader, writer);
   if (cut !== null)
     return {

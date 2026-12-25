@@ -430,6 +430,8 @@ export type XlsxSheet = {
   kind?: { type: string; raw: Uint8Array };
   /** Les octets compressés de la feuille, à la place de son XML. */
   raw?: Uint8Array;
+  /** Escouade (#2200) : ce qui suit les cellules et les fusions, tel quel (`headerFooter`). */
+  end?: string;
 };
 
 export type XlsxParts = {
@@ -491,7 +493,7 @@ export function xlsx(
       : "";
     files.push({
       name: `xl/worksheets/sheet${n}.xml`,
-      data: `${xmlHead}<worksheet xmlns="${X}" xmlns:r="${R}">${cols}<sheetData>${sheet.rows ?? ""}</sheetData>${merges}</worksheet>`,
+      data: `${xmlHead}<worksheet xmlns="${X}" xmlns:r="${R}">${cols}<sheetData>${sheet.rows ?? ""}</sheetData>${merges}${sheet.end ?? ""}</worksheet>`,
       ...(sheet.raw ? { raw: sheet.raw } : {}),
     });
     if (sheet.comments?.length) {
