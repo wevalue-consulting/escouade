@@ -288,6 +288,16 @@ export const UNANSWERED = notRun(
 );
 /** An approved step that was turned away by the check just before it ran, with no reason of its own. */
 export const NOT_DONE = "Not done.";
+
+/**
+ * Escouade (#457, #1994) : ce que le collègue IA reçoit d'une action autorisée dont la reprise a été
+ * coupée par l'arrêt du serveur. Elle a pu être faite. C'est aussi la raison d'un run qui l'attendait.
+ */
+export const RESUME_CUT_OFF_REASON =
+  "The resume was cut off partway through, by a restart or a crash, and is never run again.";
+/** Escouade (#512, #1994) : de même, quand la reprise a été arrêtée à chaque essai avant d'agir. */
+export const RESUME_GAVE_UP_REASON =
+  "The resume was stopped every time before anything was done, and is not tried again.";
 /**
  * A step asked for in the same breath as one that waited for the person, which the turn stopped
  * before running. The turn picks up again with an answer for every step it asked for, so a Bot that
@@ -525,6 +535,20 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     },
   ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],
+  [
+    RESUME_CUT_OFF_REASON,
+    {
+      en: "The server stopped while this was being carried out. It may already be done: check before you request it again.",
+      fr: "Le serveur s'est arrêté pendant cette action. Elle est peut-être déjà faite : vérifiez avant de la redemander.",
+    },
+  ],
+  [
+    RESUME_GAVE_UP_REASON,
+    {
+      en: "Not done. The server stopped every time before this could be carried out. You can ask again.",
+      fr: "Non fait. Le serveur s'est arrêté à chaque essai avant cette action. Vous pouvez la redemander.",
+    },
+  ],
   // Escouade (#1414) : une création Docs arrêtée avant sa carte, dite à la personne.
   [
     PARENT_INVALIDE,
@@ -824,3 +848,9 @@ function firstSentenceEnd(text: string): number {
   }
   return -1;
 }
+
+/**
+ * Escouade (#2181) : la fin de l'identifiant d'un avis de panne dont la suite peut reprendre d'un mot.
+ * Écrit par le serveur (`approvals/resume-sweep.ts`), lu par le fil, qui y met le bouton **Continuer**.
+ */
+export const AVIS_DE_PANNE = ":panne";

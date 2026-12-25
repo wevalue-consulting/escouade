@@ -2,6 +2,7 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { RESUME_CUT_OFF_REASON } from "@openbot/shared/approval-outcomes";
 import {
   providerRefusalWords,
   type RefusalAudience,
@@ -92,13 +93,18 @@ const run = (id: string, error: string): RoutineRunRecord => ({
   source: "schedule",
 });
 
-/** La liste, puis l'historique de la tâche ouvert, avec ses trois exécutions en échec. */
+/** La liste, puis l'historique de la tâche ouvert, avec ses quatre exécutions en échec. */
 async function history(historyLabel: RegExp) {
   global.fetch = (async (input: RequestInfo | URL) => {
     const path = String(input);
     if (path.startsWith("/api/routines/routine-veille/runs"))
       return Response.json({
-        runs: [run("down", down), run("billing", billing), run("own", OWN)],
+        runs: [
+          run("down", down),
+          run("billing", billing),
+          run("own", OWN),
+          run("coupee", RESUME_CUT_OFF_REASON),
+        ],
       });
     if (path.startsWith("/api/routines")) return Response.json(PAGE);
     return Response.json({});
@@ -131,6 +137,10 @@ test("en français, le refus du fournisseur donné comme raison d'un échec se l
   expect(credit.textContent).toContain(`« ${SAID} »`);
   expect(view.queryByText(down)).toBeNull();
   expect(view.queryByText(billing)).toBeNull();
+  // Escouade (#1994) : une action autorisée que l'arrêt du serveur a coupée.
+  expect(
+    view.getByText(/Elle est peut-être déjà faite : vérifiez/),
+  ).toBeTruthy();
   // Une autre raison passe telle quelle : mieux vaut l'anglais exact qu'une traduction inventée.
   expect(view.getByText(OWN)).toBeTruthy();
 });

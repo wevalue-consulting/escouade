@@ -2227,7 +2227,7 @@ describe("headless turns obey the same switches", () => {
       expect(closed).toEqual([
         {
           approvalId,
-          text: "I could not carry on after the decision on my request.",
+          text: "Je n'ai pas pu reprendre mon travail après la décision sur ma demande.",
         },
       ]);
     });

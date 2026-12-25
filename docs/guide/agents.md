@@ -2305,6 +2305,23 @@ message suivant. S'il y a d'autres personnes dans le groupe, il vous demande d'a
 partager sa réponse. Une connexion à un site suit la même règle : si vous la faites pendant qu'il répond
 encore à un autre message, il reprend quand cette réponse est finie (#1856).
 
+**Si le serveur s'arrête pendant l'action que vous venez d'autoriser** (une mise à jour, une panne), il
+ne la refait pas : elle a pu aboutir. À son retour, le collègue IA vous le dit dans la conversation, avec
+l'action à vérifier : « J'ai été interrompu en reprenant mon travail après votre décision, et une partie
+est peut-être déjà faite : vérifiez avant de me la redemander. Action autorisée : déposer un fichier dans
+Fichiers, « compte-rendu.md ». » (#2160). Au milieu d'un lot, vérifiez ce document, puis écrivez
+« Continuez. » Une carte à laquelle vous n'aviez pas répondu vous attend toujours : répondez-y, et il
+reprend.
+
+**Si le modèle ne répond plus après votre décision** (fournisseur en panne, limite de débit), Escouade
+réessaie seul pendant une à deux minutes. S'il n'y arrive pas, le collègue IA vous le dit dans la
+conversation : la cause, combien des actions que vous avez autorisées pour cette demande sont faites, et
+celles à vérifier ou qui n'ont pas été faites. Choisissez **Continuer** quand le modèle répond de nouveau : il reprend sa liste. Une
+tâche programmée finit alors en échec, avec la cause dans son historique (#2181). Il n'y a pas de bouton
+quand le modèle refuserait encore cette conversation, trop longue ou trop volumineuse par exemple :
+ouvrez-en une autre et dites-y ce qui reste à faire. L'aperçu et les notifications ne nomment
+pas ces actions, seule la conversation le fait.
+
 Quand un volet recouvre une question, le texte déjà saisi reste dans le champ.
 Au retour, sélectionnez à nouveau votre réponse ou revenez dans le champ pour relire
 le texte. Utilisez **Envoyer** avec la souris ou avec **Tab** et **Entrée**. Vous
@@ -3246,6 +3263,13 @@ Les validations sont demandées à la personne qui a écrit le message. Chez ell
 dit « En attente de votre réponse. » Un collègue IA que vous ne pouvez pas utiliser ne répond pas à
 vos messages.
 
+Dès que l'action validée est faite, la ligne le dit à tout le groupe, même si la réponse du collègue IA
+tarde : « L'action validée a été faite. La réponse n'est pas encore arrivée. » (#1873). En cas de panne
+passagère, Escouade réessaie cinq fois, à dix secondes d'écart, sans refaire l'action, et la réponse
+prend sa place dès qu'elle arrive. Après le dernier essai, la ligne dit : « L'action validée a été
+faite : ne la redemandez pas. La réponse n'est pas arrivée, et la suite a pu être faite en partie. »
+Vérifiez alors ce qui devait suivre avant de le demander.
+
 Un collègue IA du groupe peut passer le relais à un autre collègue IA, du groupe ou non. Si ce
 dernier a besoin de vous, sa question arrive dans le groupe, au nom du collègue du groupe qui lui a
 passé le relais, et elle n'est posée qu'à la personne qui a écrit le message. Votre réponse entre
@@ -3274,7 +3298,8 @@ personne est dans le groupe, elles ne montrent que ce que le groupe peut lire. P
 la notification dit « Message non affiché dans l'aperçu. ». La liste garde cette règle quand vous êtes
 seul dans le groupe ; la notification, elle, vous montre le texte. À plusieurs, ce groupe porte le nom
 donné par la personne qui l'a créé, sinon ses premiers mots, sinon « Nouvelle conversation » : le
-modèle ne lui propose pas de titre. Un groupe d'avant la mise à jour garde les premiers mots déjà
+modèle ne lui propose pas de titre, et un titre qu'il avait proposé avant ne revient pas après un
+départ. Un groupe d'avant la mise à jour garde les premiers mots déjà
 enregistrés. Pour les remplacer, la personne qui l'a créé lui donne un nom.
 L'apprentissage ne relit jamais une conversation de groupe. Une tâche programmée ou un objectif n'y
 publie jamais (voir [Tâches programmées](#tâches-programmées)).

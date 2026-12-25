@@ -8,6 +8,8 @@ import {
   COMPUTER_MAYBE_IN_FLIGHT,
   COMPUTER_MAYBE_RUN,
   MAYBE_RUN,
+  RESUME_CUT_OFF_REASON,
+  RESUME_GAVE_UP_REASON,
   UNANSWERED,
 } from "@openbot/shared/approval-outcomes";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
@@ -410,4 +412,25 @@ test("#1044 : le détail de l'agenda explique l'échec et la relance bloquée sa
   expect(line(name, REPLI_AGENDA).container.textContent).toContain(
     "Propose une trame",
   );
+});
+
+/** Escouade (#1994) : le serveur s'est arrêté pendant une action autorisée. */
+test("une action autorisée que l'arrêt du serveur a coupée dit de vérifier avant de la redemander", () => {
+  const coupee = line("mcp__lasuite-drive__upload_file", RESUME_CUT_OFF_REASON)
+    .container.textContent;
+  expect(coupee).toContain("peut-être fait");
+  expect(coupee).toContain("vérifiez avant de la redemander");
+  expect(coupee).not.toContain("cut off");
+  expect(
+    stepDetails(step("mcp__lasuite-drive__upload_file", RESUME_CUT_OFF_REASON)),
+  ).toMatchObject({ unfinished: "maybe-run", failed: false });
+
+  const abandonnee = stepDetails(
+    step("mcp__lasuite-drive__upload_file", RESUME_GAVE_UP_REASON),
+  );
+  expect(abandonnee).toMatchObject({
+    unfinished: "not-run",
+    output:
+      "Non fait. Le serveur s'est arrêté à chaque essai avant cette action. Vous pouvez la redemander.",
+  });
 });

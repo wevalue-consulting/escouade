@@ -9,6 +9,8 @@ import {
   isMaybeRun,
   OUTCOME_UNKNOWN,
   notSentAgain,
+  RESUME_CUT_OFF_REASON,
+  RESUME_GAVE_UP_REASON,
 } from "@openbot/shared/approval-outcomes";
 import { REPLI_AGENDA } from "@openbot/shared/microsoft-calendar";
 import { t } from "../i18n";
@@ -327,6 +329,9 @@ export function unfinishedOf(
   if (answer === APPROVED_IN_PROGRESS) return "allowed";
   // Escouade (#1845) : une action autorisée dont l'issue est inconnue, ou qui n'a pas pu se faire.
   if (answer === OUTCOME_UNKNOWN) return "maybe-run";
+  // Escouade (#1994) : la même, dont le serveur s'est arrêté pendant la reprise, ou avant de la faire.
+  if (answer === RESUME_CUT_OFF_REASON) return "maybe-run";
+  if (answer === RESUME_GAVE_UP_REASON) return "not-run";
   if (answer.startsWith("Not done:")) return "not-run";
   /*
    * Escouade (#511, point 6) : un partage privé que le contrôle n'a pas refait, parce qu'il est déjà

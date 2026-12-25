@@ -62,6 +62,32 @@ describe("claiming durable work", () => {
     expect(second).toHaveLength(0);
   });
 
+  // Escouade (#2160) : au démarrage, ce que tenait le serveur arrêté est repris sans attendre son bail.
+  test("les prises d'un serveur arrêté expirent tout de suite, et se lisent coupées", async () => {
+    await queue.offer({ kind, key: "tenue" });
+    await queue.offer({ kind, key: "finie" });
+    await queue.offer({ kind, key: "rendue" });
+    const prendre = (owner: string) =>
+      queue.claim({ kind, owner, leaseMs: 900_000, limit: 3 });
+    expect(await prendre("arrete")).toHaveLength(3);
+    await queue.finish({ kind, key: "finie", owner: "arrete" });
+    await queue.release({
+      kind,
+      key: "rendue",
+      owner: "arrete",
+      delayMs: 900_000,
+    });
+    expect(await prendre("neuf")).toEqual([]);
+
+    expect(await queue.expirerLesPrises([`${kind}.autre`])).toBe(0);
+    expect(await prendre("neuf")).toEqual([]);
+
+    expect(await queue.expirerLesPrises([kind])).toBe(1);
+    expect(await prendre("neuf")).toMatchObject([
+      { key: "tenue", attempts: 2, cutOff: true },
+    ]);
+  });
+
   /*
    * THE TEST THIS FILE EXISTS FOR.
    *

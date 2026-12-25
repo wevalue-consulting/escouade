@@ -7,6 +7,7 @@ import {
   type Message,
   type RunAgentInput,
 } from "@ag-ui/client";
+import { AVIS_DE_PANNE } from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { ThreadBusyError } from "@openbot/toolkit/lease";
 import {
@@ -2486,7 +2487,7 @@ describe("#435 : une reprise coupée par un redémarrage", () => {
 
 /** Ce que dit le collègue IA d'une reprise de validation coupée. */
 const RESUME_CUT_OFF =
-  "I was cut off partway through carrying on after your decision, so some of it may already be done: check before you ask me again.";
+  "J'ai été interrompu en reprenant mon travail après votre décision, et une partie est peut-être déjà faite : vérifiez avant de me la redemander.";
 
 /** La reprise d'une demande en file, telle que la boucle l'a laissée. */
 async function resumeRow(approvalId: string) {
@@ -2881,31 +2882,79 @@ describe("#512 : une reprise de validation n'est jamais perdue sans rien dire", 
     expect((await resumeRow(request.id)).finishedAt).not.toBeNull();
   });
 
-  test("un abandon qui échoue à son dernier essai la laisse prise, puis la personne l'apprend, l'action faite une seule fois", async () => {
+  /** À son dernier essai : la prochaine prise est la cinquième. */
+  const auDernierEssai = (id: string) =>
+    database
+      .update(workItems)
+      .set({ attempts: 4 })
+      .where(and(eq(workItems.kind, "approval.resume"), eq(workItems.key, id)));
+  type Reprise = Parameters<typeof createApprovalResumeTick>[0];
+  const modeleEnPanne: Reprise["approvalContinuationRunner"] = async () => {
+    throw new Error("The model provider is unavailable (503).");
+  };
+
+  test("un abandon qui échoue à son dernier essai se dit tout de suite, l'action faite une seule fois (#2181)", async () => {
     const { owner, task, request } = await waitingOnApproval(
       "I sent your reply to Sam.",
     );
     await approvalService.decide(owner.id, request.id, "allow_once");
-    // À son dernier essai : la prochaine prise est la cinquième.
-    await database
-      .update(workItems)
-      .set({ attempts: 4 })
-      .where(
-        and(
-          eq(workItems.kind, "approval.resume"),
-          eq(workItems.key, request.id),
-        ),
-      );
+    await auDernierEssai(request.id);
     const before = sent.length;
     const from = toldElsewhere.length;
-    // Le tour repris échoue, et l'abandon, qui reprend la conversation pour le dire, aussi.
-    const down: Parameters<
-      typeof createApprovalResumeTick
-    >[0]["approvalContinuationRunner"] = async () => {
-      throw new Error("The model provider is unavailable (503).");
-    };
 
-    await resumeTelling({ approvalContinuationRunner: down })();
+    // Le tour repris échoue, et l'abandon, qui reprend la conversation pour le dire, aussi.
+    await resumeTelling({ approvalContinuationRunner: modeleEnPanne })();
+
+    expect(sent.length).toBe(before + 1);
+    const row = await resumeRow(request.id);
+    expect(row).toMatchObject({ attempts: 5, claimedBy: null });
+    expect(row.finishedAt).not.toBeNull();
+    const dite = toldElsewhere.slice(from);
+    expect(dite).toHaveLength(1);
+    expect(dite[0]).toMatchObject({
+      id: `approval:${request.id}${AVIS_DE_PANNE}`,
+      kind: "reply",
+    });
+    expect(dite[0]?.text).toStartWith(
+      "Je n'ai pas pu continuer après votre décision.",
+    );
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessageSourceId: `approval:${request.id}${AVIS_DE_PANNE}`,
+    });
+
+    // Rien ne la reprend.
+    await resumeTelling()();
+    expect(sent.length).toBe(before + 1);
+    expect(toldElsewhere.slice(from)).toHaveLength(1);
+  });
+
+  test("la base tombe pendant qu'un abandon échoue : la reprise reste prise, puis la personne l'apprend, l'action faite une seule fois", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await auDernierEssai(request.id);
+    const before = sent.length;
+    const from = toldElsewhere.length;
+    // Le tour repris échoue, l'abandon aussi, et la demande ne se lit plus ensuite.
+    let tours = 0;
+
+    await resumeTelling({
+      approvalContinuationRunner: (tour) => {
+        tours += 1;
+        return modeleEnPanne(tour);
+      },
+      approvalService: {
+        ...approvalService,
+        store: {
+          ...approvalService.store,
+          get: (...demande) =>
+            tours > 1
+              ? Promise.reject(new Error("The database did not answer."))
+              : approvalService.store.get(...demande),
+        },
+      },
+    })();
 
     expect(sent.length).toBe(before + 1);
     expect(toldElsewhere.slice(from)).toEqual([]);

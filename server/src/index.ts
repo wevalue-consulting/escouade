@@ -197,6 +197,7 @@ import { createHeadlessComputerTools } from "./computer/headless-tools";
 import {
   createRepriseParLeServeur,
   createVeiller,
+  HELP_RESUME_KIND,
 } from "./computer/help-queue";
 import { createHelpResumeTick, purgeSettledHelp } from "./computer/help-resume";
 import { createHelpWatchTick } from "./computer/help-watch";
@@ -274,7 +275,10 @@ import {
   instanceIdentityProviderOrigins,
 } from "./passwords/grants";
 import { createGrantNotice, createSignInNotifier } from "./passwords/resume";
-import { mettreEnFileLaReprise } from "./passwords/resume-queue";
+import {
+  mettreEnFileLaReprise,
+  SIGN_IN_RESUME_KIND,
+} from "./passwords/resume-queue";
 import {
   createSignInResumeTick,
   purgeSettledSignInResumes,
@@ -2852,6 +2856,28 @@ const groupConversations = createGroupConversations({
  * sien. Une reprise lente n'arrête plus que sa voie, et deux reprises d'une même personne ne
  * tournent jamais ensemble.
  */
+/*
+ * Escouade (#2160) : le verrou d'instance est tenu, et aucune boucle de reprise ne tourne encore. Ce que
+ * l'arrêt du serveur précédent a laissé pris est donc coupé : le dire tout de suite, au lieu
+ * d'attendre la fin du bail, pendant laquelle le collègue IA croit l'action en cours. Une panne ici
+ * n'empêche pas de démarrer : le bail finit par tomber, comme avant.
+ */
+await createWorkQueue(database)
+  .expirerLesPrises([
+    "approval.resume",
+    "person.response",
+    SIGN_IN_RESUME_KIND,
+    HELP_RESUME_KIND,
+  ])
+  .catch((error: unknown) =>
+    console.error(
+      JSON.stringify({
+        type: "resume-leases-left-error",
+        error: reasonWithoutStatement(error),
+        timestamp: new Date().toISOString(),
+      }),
+    ),
+  );
 const approvalSweep = repeatApprovalResumes(
   createApprovalResumeTick({
     recordDeadlineLine: (line) => durableRunner.recordDeadlineLine(line),
