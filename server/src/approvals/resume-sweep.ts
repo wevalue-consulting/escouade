@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   AVIS_DE_PANNE,
   OUTCOME_UNKNOWN,
@@ -373,6 +374,32 @@ function actionPasFaite(request: ApprovalRecord): boolean {
   );
 }
 
+/** Ce qu'une carte relit au moment de s'ouvrir, et qui ne dit pas ce que la personne a demandé. */
+const RELU_A_LA_CARTE = ["verification", "snapshotId", "ref"];
+
+/**
+ * Escouade (#2181) : la même action, demandée deux fois : le même outil et les mêmes arguments. Pas
+ * l'empreinte (`actionDigest`), qui change justement quand la cible a changé et que l'action est
+ * redemandée : l'adresse d'expédition, le dossier du dépôt, les valeurs relues dans Grist.
+ */
+function memeDemande(
+  { action: une }: Pick<ApprovalRecord, "action">,
+  { action: autre }: Pick<ApprovalRecord, "action">,
+): boolean {
+  const demande = (args: unknown) =>
+    args && typeof args === "object" && !Array.isArray(args)
+      ? Object.fromEntries(
+          Object.entries(args).filter(
+            ([cle]) => !RELU_A_LA_CARTE.includes(cle),
+          ),
+        )
+      : args;
+  return (
+    une.toolRef === autre.toolRef &&
+    isDeepStrictEqual(demande(une.args), demande(autre.args))
+  );
+}
+
 /** What a resume carries: the request to carry on, and whose it is. */
 const resumePayloadSchema = z.object({
   ownerUserId: z.string().min(1),
@@ -714,10 +741,10 @@ export function createApprovalResumeTick(deps: {
         aPuAgir(demande) &&
         !actionFaite(demande),
     );
-    // Redemandée à l'identique depuis : c'est la dernière demande qui dit ce qu'elle est devenue.
-    const redemandee = ({ id, actionDigest }: (typeof demandes)[number]) =>
-      demandes.findLast((autre) => autre.actionDigest === actionDigest)?.id !==
-      id;
+    // Redemandée depuis : c'est la dernière demande qui dit ce qu'elle est devenue.
+    const redemandee = (demande: ApprovalRecord) =>
+      demandes.findLast((autre) => memeDemande(autre, demande))?.id !==
+      demande.id;
     return {
       faites: demandes.filter(actionFaite).length,
       aVerifier: enSuspens

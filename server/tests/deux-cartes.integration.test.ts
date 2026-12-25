@@ -2068,39 +2068,97 @@ describe("ce qui attendait la carte répondue en premier", () => {
     30_000,
   );
 
-  test("le modèle en panne : une action refusée, puis redemandée et faite, n'est plus dite « pas faite »", async () => {
-    const s = await seed();
-    ecrireA("bob");
-    await demander(s, "Écris à Bob.");
-    const bob = await carteDe(s.owner.id, "bob");
-    // Même demande, plus tôt : son accord n'a jamais servi.
-    const [premiere] = await database
-      .select()
-      .from(approvalRequests)
-      .where(eq(approvalRequests.id, bob.id));
-    if (!premiere) throw new Error("La carte a disparu.");
-    const refus = "Not done: the target has changed.";
-    await database.insert(approvalRequests).values({
-      ...premiere,
-      id: randomUUID(),
-      toolCallId: "plus-tot",
-      status: "completed",
-      decision: "allow_once",
-      result: { content: refus, error: refus },
-      createdAt: new Date(premiere.createdAt.getTime() - 60_000),
-    });
-    const { dansLeFil, cinqEssais } = reprisesEnPanne({
-      ...s,
-      bob,
-      carole: bob,
-    });
-    await approvalService.decide(s.owner.id, bob.id, "allow_once");
-    await cinqEssais(bob.id);
+  test("le modèle en panne : un courriel refusé, puis redemandé et parti, n'est plus dit « pas fait »", async () => {
+    const s = await deuxCartes();
+    // L'adresse d'expédition change : l'accord donné à Bob ne vaut plus, et le courriel est redemandé.
+    await poserAccesMessagerie(
+      { encryptionKey: KEY, store: credentialStore, auditStore },
+      s.owner.id,
+      {
+        identifiant: IDENTIFIANT,
+        motDePasse: MOT_DE_PASSE,
+        adresse: `autre@${DOMAINE}`,
+      },
+    );
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await approvalService.decide(s.owner.id, s.carole.id, "deny");
+    let redemande = false;
+    script = () => {
+      if (redemande) return { content: "J'attends votre réponse." };
+      redemande = true;
+      return { toolCalls: [courriel("bob")] };
+    };
+    await toutReprendre();
+    const seconde = (await demandes(s.owner.id)).find(
+      ({ id, status }) => id !== s.bob.id && status === "pending",
+    );
+    if (!seconde) throw new Error("Le courriel n'a pas été redemandé.");
+    expect(envoyes()).toEqual([]);
+    const { dansLeFil, cinqEssais } = reprisesEnPanne(s);
+    await approvalService.decide(s.owner.id, seconde.id, "allow_once");
+    await cinqEssais(seconde.id);
     expect(envoyes()).toEqual(a("bob"));
     expect(dansLeFil).toHaveLength(1);
     expect(dansLeFil[0]).toContain(
       "L'action que vous avez autorisée est faite : ne la redemandez pas. La suite",
     );
+  }, 30_000);
+
+  test("le modèle en panne : une ligne Grist changée entre-temps, puis redemandée et faite, non plus", async () => {
+    const s = await deuxCartes();
+    const [bob] = await database
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.id, s.bob.id));
+    if (!bob) throw new Error("La carte a disparu.");
+    const ligne = (avant: string, table = "Budget") => ({
+      ...bob.action,
+      toolRef: GRIST_UPDATE,
+      args: {
+        table,
+        updates: [{ id: 1, values: { Montant: 10 } }],
+        verification: { avant },
+      },
+    });
+    const conflit = {
+      status: "completed" as const,
+      decision: "allow_once" as const,
+      consumedAt: new Date(),
+      result: {
+        content: "Non fait.",
+        error: "Non fait.",
+        gristUpdate: "conflict" as const,
+      },
+    };
+    const deja = (
+      toolCallId: string,
+      action: typeof bob.action,
+      ms: number,
+    ) => ({
+      ...bob,
+      ...conflit,
+      id: randomUUID(),
+      toolCallId,
+      actionDigest: toolCallId,
+      action,
+      createdAt: new Date(bob.createdAt.getTime() - ms),
+    });
+    await database.insert(approvalRequests).values([
+      deja("premiere", ligne("1"), 3_000),
+      {
+        ...deja("refaite", ligne("2"), 2_000),
+        result: { content: "Fait.", gristUpdate: "confirmed" as const },
+      },
+    ]);
+    const { dansLeFil, cinqEssais } = reprisesEnPanne(s);
+    await approvalService.decide(s.owner.id, s.carole.id, "allow_once");
+    await approvalService.decide(s.owner.id, s.bob.id, "allow_once");
+    await cinqEssais(s.carole.id);
+    await cinqEssais(s.bob.id);
+    expect(dansLeFil.at(-1)).toContain(
+      "Les 3 actions que vous avez autorisées",
+    );
+    expect(dansLeFil.at(-1)).not.toContain("Pas faite");
   }, 30_000);
 
   const conversationsDeGroupe = (
