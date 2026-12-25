@@ -148,7 +148,6 @@ import {
 import {
   agendaForPerson,
   asText,
-  coupeParUneCarte,
   doneByYou,
   forDisplay,
   isEventTool,
@@ -157,6 +156,7 @@ import {
   UNOFFERED_TOOL_SENTENCE,
   unfinishedOf,
   unofferedTool,
+  coupeParUneCarte,
 } from "@/lib/plugins/tool-result";
 import { useResultatsDesDemandes } from "@/lib/resultats-des-demandes";
 import { useResultVisibility } from "@/lib/product-telemetry";
