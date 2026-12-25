@@ -3938,7 +3938,8 @@ compte connecté est bien le vôtre.
   ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
   il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658), un long document ou une
   longue présentation aussi, jusqu'à 120 000 caractères (#1547). Une présentation PowerPoint
-  ou OpenDocument se lit de même, diapositive par diapositive (#1407). Une image est décrite, pas
+  ou OpenDocument se lit de même, diapositive par diapositive (#1407). Un fichier de 0 octet est dit
+  vide : redemandez-le à qui l'a envoyé (#2226). Une image est décrite, pas
   lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
