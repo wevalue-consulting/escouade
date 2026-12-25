@@ -59,6 +59,9 @@ export function DetailPanel({
   const shouldReduceMotion = useReducedMotion();
   const container = useRef<HTMLDivElement>(null);
   const [overlay, setOverlay] = useState(true);
+  // Escouade (#2191) : le volet peut s'ouvrir seul, quand un collègue IA se sert de son ordinateur. Le
+  // focus va au volet, et non à la première réponse de la demande qu'il répète.
+  const volet = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = container.current;
     if (!element) return;
@@ -85,7 +88,9 @@ export function DetailPanel({
           }}
         >
           <SheetContent
-            className="gap-0"
+            className="gap-0 outline-none"
+            initialFocus={volet}
+            ref={volet}
             style={{ width: `min(${detailWidth}px, 100vw)`, maxWidth: "100vw" }}
           >
             <SheetTitle className="h-12 shrink-0 px-4 pr-12 flex items-center">

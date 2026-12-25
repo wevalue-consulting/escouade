@@ -92,6 +92,24 @@ test("narrow container overlays details without remounting the chat draft", asyn
   expect(mounts).toBe(1);
 });
 
+test("#2191 : le volet étroit prend le focus lui-même, pas la première réponse de la demande qu'il répète", async () => {
+  const view = render(
+    <DetailPanel
+      detail={<p>Browser preview</p>}
+      onClose={() => {}}
+      open
+      title="Computer"
+      waiting={<input aria-label="Allow once" type="radio" />}
+    >
+      <p>Chat</p>
+    </DetailPanel>,
+  );
+  await resize(view.container, 560);
+  const volet = await view.findByRole("dialog", { name: "Computer" });
+  expect(view.getByRole("radio", { name: "Allow once" })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(volet));
+});
+
 test("closing narrow details invokes the owner and unmounts detail work", async () => {
   let closed = 0;
   const props = {

@@ -3,6 +3,7 @@
 import { IconX } from "@tabler/icons-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
+import { useTouchesSeulesCoupees } from "@/lib/hotkeys/touches-seules";
 import { t } from "@/lib/i18n";
 
 /** Rendre le focus à la carte sans cocher une réponse à la place de la personne. */
@@ -42,6 +43,7 @@ export function ApprovalBubble({
   denyLabel: string;
   onClose: () => void;
 }) {
+  const touchesCoupees = useTouchesSeulesCoupees();
   return (
     <div
       aria-label={t(
@@ -71,10 +73,15 @@ export function ApprovalBubble({
             ))}
           </ul>
           <p className="mt-2">
-            {t(
-              "Choisissez une réponse, puis confirmez-la avec le bouton. Au clavier, tapez son numéro puis appuyez sur Entrée.",
-              "Select an answer, then confirm it with the button. On the keyboard, press its number and then Enter.",
-            )}
+            {touchesCoupees
+              ? t(
+                  "Choisissez une réponse, puis confirmez-la avec le bouton. Au clavier, allez sur la carte avec Tab, tapez le numéro de la réponse, puis appuyez sur Entrée.",
+                  "Select an answer, then confirm it with the button. On the keyboard, go to the card with Tab, press the answer's number and then Enter.",
+                )
+              : t(
+                  "Choisissez une réponse, puis confirmez-la avec le bouton. Au clavier, tapez son numéro puis appuyez sur Entrée.",
+                  "Select an answer, then confirm it with the button. On the keyboard, press its number and then Enter.",
+                )}
           </p>
           <p className="mt-2 text-muted-foreground">
             {t(

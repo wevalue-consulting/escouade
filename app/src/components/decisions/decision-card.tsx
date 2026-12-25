@@ -14,6 +14,7 @@ import {
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
 import { isComposing } from "@/lib/composing";
+import { useTouchesSeulesCoupees } from "@/lib/hotkeys/touches-seules";
 import { t } from "@/lib/i18n";
 import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -38,10 +39,39 @@ export type DecisionAnswer = {
   tone: Tone;
 };
 
+const TOUCHES_SANS_EFFET = new Set([
+  "Shift",
+  "Control",
+  "Alt",
+  "AltGraph",
+  "Meta",
+  "CapsLock",
+  "NumLock",
+]);
+
+/** Le focus qu'un script rend à la carte juste après un geste (une bulle fermée) suit ce geste. */
+const SUITE_D_UN_GESTE_MS = 500;
+
+/** Une frappe qui déplace le focus : la personne sait qu'il bouge. */
+function deplaceLeFocus(event: globalThis.KeyboardEvent): boolean {
+  if (event.key === "Tab" || event.key === "Escape") return true;
+  if (event.key.startsWith("Arrow")) return true;
+  return (
+    (event.key === "Enter" || event.key === " ") &&
+    document.activeElement?.closest('button, a, [role="button"]') != null
+  );
+}
+
 /** The value the "something else" row submits. */
 export const OTHER = "__other__";
 
 const COLLAPSE_SECONDS = 0.22;
+
+/**
+ * Escouade (#2191) : le calme qu'attend une carte, validation ou question, avant d'écouter les
+ * touches tapées hors d'elle, en millisecondes. La seconde que laissent les navigateurs avant leurs propres demandes.
+ */
+export const CALME_AVANT_TOUCHES_MS = 1000;
 
 /**
  * A card that waits on a person's answer: a Bot's question, a Bot asking for approval, or OpenBot
@@ -56,6 +86,8 @@ const COLLAPSE_SECONDS = 0.22;
  * take precedence over the newest waiting card (`useNewestDecision`). Never take a key while the
  * person is typing somewhere (TanStack's single-key hotkeys skip inputs and contenteditable, so
  * the message box keeps every digit). The rows are native radios, so Up and Down move between them.
+ * Escouade (#2191) : la personne peut couper les touches seules dans les réglages ; elles n'agissent
+ * alors que si le focus est dans la carte. Une carte attend aussi une seconde de calme.
  *
  * ANSWERING FOLDS THE CARD. The rows and the button close up and the answer takes their place as one
  * line, so a conversation that asked ten things does not stay ten cards tall. Shown already folded
@@ -124,6 +156,9 @@ export function DecisionCard({
     createdAt,
   });
   const keyed = waiting && !submitting && newest?.id === id;
+  // Escouade (#2191) : raccourcis d'une seule touche coupés, un chiffre ou Entrée
+  // n'agit que si le focus est dans la carte (RGAA 12.10).
+  const touchesCoupees = useTouchesSeulesCoupees();
   // La première réponse d'une question peut être cochée par défaut. Depuis
   // le document, Entrée ne confirme que le chiffre tapé sur cette carte,
   // sans changement de focus ni de propriétaire des raccourcis entre-temps.
@@ -147,6 +182,120 @@ export function DecisionCard({
     wasCovered.current = covered;
   }, [covered]);
   const shortcutChoice = useRef<string | undefined>(undefined);
+  /*
+   * Escouade (#2191) : une carte arrive pendant que la personne tape pour autre chose. Hors d'elle,
+   * une seule suite répond : une seconde sans frappe, un numéro, puis Entrée. Toute autre touche après
+   * le numéro le décoche, un second chiffre compris (« 11 », une année). Quand la personne est allée
+   * d'elle-même sur la carte, rien n'attend.
+   */
+  const calme = useRef(false);
+  const derniereFrappe = useRef(0);
+  // Un numéro pris dans la page attend Entrée.
+  const enAttente = useRef(false);
+  // Le focus est sur la carte sans que la personne y soit allée : un numéro tapé dans la page l'y a mis,
+  // ou un volet qui s'est ouvert tout seul. Ses touches restent alors celles de la page, même si une
+  // carte plus récente prend les raccourcis.
+  const amenee = useRef(false);
+  // Amené par un numéro tapé dans la page, et non par un volet ou un lecteur d'écran.
+  const parNumero = useRef(false);
+  // Le dernier geste qui déplace le focus : Tab, flèche, Échap, un bouton actionné, la souris.
+  const dernierGeste = useRef(Number.NEGATIVE_INFINITY);
+  useEffect(() => {
+    amenee.current = card.current?.contains(document.activeElement) ?? false;
+  }, []);
+  useEffect(() => {
+    // À chaque changement de main, la seconde repart, et le numéro en attente ne part plus.
+    if (keyed) derniereFrappe.current = Date.now();
+    calme.current = false;
+    if (enAttente.current) {
+      enAttente.current = false;
+      shortcutChoice.current = undefined;
+      localChoice.current = undefined;
+    }
+  }, [keyed]);
+  const ecoute = waiting && !submitting;
+  useEffect(() => {
+    if (!ecoute) return;
+    const surLaCarte = (cible: EventTarget | null) =>
+      cible instanceof Node && (card.current?.contains(cible) ?? false);
+    const frappe = (event: globalThis.KeyboardEvent) => {
+      // Maj seule précède un chiffre en AZERTY : ce n'est pas une frappe.
+      if (TOUCHES_SANS_EFFET.has(event.key)) return;
+      const maintenant = Date.now();
+      // La valeur absolue : une horloge reculée ne bloque pas les touches.
+      calme.current =
+        Math.abs(maintenant - derniereFrappe.current) >= CALME_AVANT_TOUCHES_MS;
+      derniereFrappe.current = maintenant;
+      if (deplaceLeFocus(event)) dernierGeste.current = event.timeStamp;
+      if (event.key === "Enter") return;
+      // Le numéro tenu un peu longtemps se répète : c'est encore lui.
+      if (event.repeat && enAttente.current && /^[0-9]$/.test(event.key))
+        return;
+      if (
+        (event.key === "Tab" || event.key.startsWith("Arrow")) &&
+        card.current?.contains(document.activeElement)
+      ) {
+        // La personne se déplace dans la carte : la suite est à elle.
+        enAttente.current = false;
+        amenee.current = false;
+        return;
+      }
+      // Espace sur le bouton de cette carte envoie la réponse, comme Entrée.
+      const surLeBouton =
+        event.key === " " &&
+        event.target instanceof HTMLButtonElement &&
+        surLaCarte(event.target);
+      if (enAttente.current && !surLeBouton) {
+        enAttente.current = false;
+        shortcutChoice.current = undefined;
+        localChoice.current = undefined;
+        setPicked(undefined);
+      }
+      // L'espace d'une phrase cocherait la réponse qui a reçu le focus. Après un numéro, il ne coche
+      // jamais. Sinon il coche après une pause : un lecteur d'écran pose le focus sans aucune touche.
+      if (
+        event.key === " " &&
+        amenee.current &&
+        event.target instanceof HTMLInputElement &&
+        event.target.type === "radio"
+      ) {
+        if (parNumero.current || !calme.current) event.preventDefault();
+        else enAttente.current = true;
+      }
+    };
+    const pointeur = (event: PointerEvent) => {
+      dernierGeste.current = event.timeStamp;
+      if (surLaCarte(event.target)) amenee.current = false;
+    };
+    // Au retour d'un autre onglet, le navigateur rend le focus au même élément : rien n'a changé.
+    let avantDePartir: Element | null = null;
+    // Sans capture : seul le départ de la fenêtre arrive ici, celui d'un champ ne remonte pas.
+    const depart = () => {
+      avantDePartir = document.activeElement;
+    };
+    const arrivee = (event: FocusEvent) => {
+      const retour =
+        event.relatedTarget === null && event.target === avantDePartir;
+      avantDePartir = null;
+      if (retour) return;
+      if (!surLaCarte(event.target)) amenee.current = false;
+      else if (!surLaCarte(event.relatedTarget)) {
+        parNumero.current = false;
+        amenee.current =
+          event.timeStamp - dernierGeste.current > SUITE_D_UN_GESTE_MS;
+      }
+    };
+    window.addEventListener("keydown", frappe, true);
+    window.addEventListener("pointerdown", pointeur, true);
+    window.addEventListener("focusin", arrivee, true);
+    window.addEventListener("blur", depart);
+    return () => {
+      window.removeEventListener("keydown", frappe, true);
+      window.removeEventListener("pointerdown", pointeur, true);
+      window.removeEventListener("focusin", arrivee, true);
+      window.removeEventListener("blur", depart);
+    };
+  }, [ecoute]);
   useEffect(() => {
     shortcutChoice.current = undefined;
     if (!pickFirst && (keyed || !newest))
@@ -233,6 +382,18 @@ export function DecisionCard({
     }
   };
 
+  /** Escouade (#2191) : un numéro tapé dans la page, qu'Entrée seule peut envoyer. */
+  const pickFromPage = (digit: string, fromDocument = false) => {
+    pickByNumber(digit, fromDocument);
+    const value = values[Number(digit) - 1];
+    // Une réponse libre se tape à la suite, dans son champ : ses touches sont celles d'un texte.
+    enAttente.current = value !== undefined && value !== OTHER;
+    amenee.current =
+      value !== OTHER &&
+      (card.current?.contains(document.activeElement) ?? false);
+    parNumero.current = amenee.current;
+  };
+
   // Les détails et les radios d'une validation gardent leurs propres touches,
   // même si une autre demande arrive. Ne jamais laisser un chiffre invalide
   // atteindre le raccourci global d'une carte qui aurait plus de choix.
@@ -255,6 +416,8 @@ export function DecisionCard({
     if (
       button &&
       !keyed &&
+      // Escouade (#2191) : raccourcis coupés, la plus récente n'écoute pas d'ici. La touche reste à cette carte.
+      !touchesCoupees &&
       event.key === denyKey &&
       event.key === newest?.denyKey
     ) {
@@ -266,6 +429,11 @@ export function DecisionCard({
     if (submitting || !waiting) return;
     if (button && !keyed) {
       cancelChoice();
+      return;
+    }
+    // Escouade (#2191) : amené ici sans que la personne y soit allée, le focus n'exempte de rien.
+    if (amenee.current && event.key !== "Enter") {
+      if (calme.current && !touchesCoupees) pickFromPage(event.key);
       return;
     }
     if (event.key === "Enter") {
@@ -315,8 +483,23 @@ export function DecisionCard({
               !(focus.hasAttribute("data-decision-submit") && digit === denyKey)
             )
               return;
+            if (
+              !card.current?.contains(focus) &&
+              (touchesCoupees ||
+                // Le refus commun, tapé depuis le bouton d'une autre carte, est un geste voulu.
+                (!calme.current &&
+                  !focus?.hasAttribute("data-decision-submit")))
+            )
+              return;
             event.preventDefault();
-            pickByNumber(digit, focus === document.body);
+            if (
+              card.current?.contains(focus) ||
+              focus?.hasAttribute("data-decision-submit")
+            ) {
+              pickByNumber(digit);
+              // Du bouton d'une autre carte, le geste était voulu : la suite reste à la personne.
+              amenee.current = false;
+            } else pickFromPage(digit, focus === document.body);
           },
           options: { preventDefault: false },
         }));
@@ -329,6 +512,7 @@ export function DecisionCard({
             event.isComposing ||
             event.keyCode === 229 ||
             document.activeElement !== document.body ||
+            touchesCoupees ||
             shortcutChoice.current === undefined ||
             shortcutChoice.current !== picked
           )

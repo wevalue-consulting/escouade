@@ -65,7 +65,10 @@ import {
   depotDansFil,
   recuSuite,
 } from "@/lib/plugins/recu-suite";
+import { horlogePressee } from "./horloge-pressee";
 import { settleReactWork } from "./settle-react-work";
+
+horlogePressee();
 
 /**
  * Escouade (#255) : une carte de validation, interface en français, ne montre plus sa raison ni son

@@ -1742,6 +1742,13 @@ export function Composer({
     dictation.live.state.phase === "listening"
       ? t("Écoute…", "Listening…")
       : t("Confiez une tâche ou posez une question", "Ask anything");
+  // Escouade (#2191) : le texte grisé s'efface à la saisie. Son contenu reste au survol, et un lecteur
+  // d'écran le lit en description (RGAA 11.1). PromptArea ne prend pas de `title`.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `questionId` remonte le champ.
+  useEffect(() => {
+    const champ = containerRef.current?.querySelector('[role="textbox"]');
+    champ?.setAttribute("title", placeholder);
+  }, [placeholder, questionId]);
   const canSendRecording =
     !sendBlocked &&
     !disabled &&

@@ -2282,6 +2282,13 @@ Sur une carte, un numéro absent ou ambigu décoche la réponse. Le bouton
 affiche alors **Choisir une réponse**. Quand une carte disparaît, choisissez à nouveau
 votre réponse sur la carte suivante.
 
+Une carte peut arriver pendant que vous tapez autre chose. Hors de la carte, une seule suite répond
+donc : une seconde sans frappe, le numéro, puis **Entrée**. Toute autre touche décoche la réponse, un
+second chiffre compris : pour corriger, attendez une seconde et retapez un numéro. Le numéro du champ
+libre d'une question y place le curseur, et ce que vous tapez ensuite est votre réponse. Sur la carte,
+atteinte avec **Tab**, une flèche ou la souris, rien n'attend. Pour ne jamais répondre depuis la page,
+coupez **Raccourcis d'une seule touche** dans **Paramètres → Raccourcis clavier** (#2191).
+
 Une carte en attente vous attend sans limite de temps. Vous pouvez quitter la conversation,
 travailler ailleurs et y revenir plus tard : la carte est toujours dans le fil et sur la page
 **Validations**, même si vos collègues IA vous ont demandé une centaine d'autres accords entre-temps
@@ -3135,8 +3142,13 @@ pour commencer un nouveau sujet, plusieurs pour un groupe.
 champ où vous écrivez, où il fait une majuscule. Comme une majuscule, il compte pour un raccourci
 d'une seule touche (RGAA 12.10) : un logiciel de dictée, ou une frappe faite hors d'un champ, peut
 le déclencher sans que vous le vouliez. **Paramètres → Raccourcis clavier**, ligne **Raccourcis
-d'une seule touche**, le coupe : Maj+N ne fait plus rien. Les raccourcis avec Ctrl ou ⌘, comme
-**Ctrl+K**, marchent toujours. Le choix suit votre compte, sur tous vos appareils (#1467).
+d'une seule touche**, le coupe : Maj+N ne fait plus rien. La même ligne coupe les touches seules
+d'une carte de réponse (#2191). Par défaut, taper hors d'un champ le numéro d'une réponse, puis
+Entrée, répond à la carte la plus récente, après une seconde sans frappe : ce que vous tapez pour
+autre chose quand elle arrive ne lui répond pas. Une limite : après une pause, un numéro suivi
+aussitôt d'Entrée compte comme une réponse, même tapé pour autre chose. Une fois la ligne coupée, il
+faut d'abord aller sur la carte avec Tab. Les raccourcis avec Ctrl ou ⌘, comme **Ctrl+K**, marchent
+toujours. Le choix suit votre compte, sur tous vos appareils (#1467).
 
 Tant que vous n'avez parlé à aucun collègue IA, la barre le dit et propose **Voir les collègues
 IA**.

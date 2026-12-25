@@ -732,3 +732,12 @@ body {
   background-color: var(--conversation-person-surface);
   color: var(--conversation-person-ink);
 }
+
+/*
+ * Escouade (#2191) : la zone de message montre qu'elle a le focus (RGAA 10.7). Son champ n'a pas de bord à
+ * lui, et seul le curseur de saisie le disait. Un contour et non une ombre : il reste en couleurs forcées.
+ */
+[data-slot="composer"]:has([role="textbox"]:focus) {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}

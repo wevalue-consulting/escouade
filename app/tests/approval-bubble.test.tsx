@@ -24,7 +24,10 @@ import {
 } from "@/components/approvals/inline-approval";
 import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { ApprovalCard, ChoiceCard } from "@/components/gallery/decisions";
+import { horlogePressee } from "./horloge-pressee";
 import { settleReactWork } from "./settle-react-work";
+
+horlogePressee();
 
 /*
  * Escouade (#84, spec 03 §4) : la bulle de la première carte de validation. Elle explique les choix
