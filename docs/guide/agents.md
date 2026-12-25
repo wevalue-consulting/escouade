@@ -676,13 +676,14 @@ finie, elle s'affiche en entier et les messages en attente partent.
 Un collègue IA qui réfléchit longtemps n'est jamais pris pour une connexion morte : la page pose la question
 à part, sans toucher à la réponse en cours, et ne dit rien tant que rien n'est perdu.
 
-**Arrêter** vous rend la main en deux secondes au plus, même si la connexion est morte :
+**Arrêter** vous rend d'ordinaire la main en moins de deux secondes, même si la connexion est morte :
 
 | Ce que dit l'écran | Ce qui se passe |
 |---|---|
 | Rien de plus | Le serveur a arrêté le collègue IA. Ce qu'il avait déjà écrit reste dans la conversation. |
 | « Le serveur n'a pas pu être joint : l'arrêt n'est pas confirmé, … » | Le collègue IA travaille peut-être encore. Gardez la page ouverte : elle redemande l'arrêt, et la phrase disparaît quand le serveur a répondu. |
-| « Votre message n'est pas arrivé au serveur avant l'arrêt. … » | Rien n'a été fait. Votre message reste dans la conversation et part avec le suivant. |
+| « L'arrêt n'est pas encore confirmé : le serveur prépare peut-être encore la réponse. … » | Vous avez arrêté avant le début de la réponse. La page redemande l'arrêt chaque seconde, deux minutes au plus : si le collègue IA commence, il est arrêté, et ce qu'il a eu le temps de faire s'affiche. |
+| « Votre message n'est pas arrivé au serveur avant l'arrêt. … » | Après deux minutes, le serveur n'a toujours pas votre message. Il reste dans la conversation et part avec le suivant. |
 
 ### Au chargement
 

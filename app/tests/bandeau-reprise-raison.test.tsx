@@ -19,6 +19,7 @@ import {
   rememberHandoff,
 } from "@/lib/computers/handoff";
 import { setLocale } from "@/lib/i18n";
+import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -129,6 +130,8 @@ afterEach(() => {
 });
 afterAll(async () => {
   await settleReactWork();
+  // Le cache est celui de toute l'application : les fichiers suivants y liraient ces réponses.
+  queryClient.clear();
   GlobalRegistrator.unregister();
 });
 

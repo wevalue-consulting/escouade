@@ -41,7 +41,7 @@ const LATE_MS = 2_000;
  * Une demande que le serveur n'a pas, et à laquelle il n'a rien répondu : il prépare peut-être le tour.
  * Elle n'est dite perdue qu'après ce délai.
  */
-const NEVER_ARRIVED_MS = 120_000;
+export const NEVER_ARRIVED_MS = 120_000;
 /** Après ces questions sans réponse, une seule toutes les {@link SLOWER_MS}. */
 const QUICK_ASKS = 10;
 const SLOWER_MS = 10_000;

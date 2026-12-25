@@ -105,6 +105,7 @@ import {
   retryNotKept,
   retryNotReceived,
   stopNotConfirmed,
+  stopNotYetHeard,
   stopOnServer,
   stoppedNotReceived,
 } from "@/lib/copilot/cut-turn";
@@ -138,7 +139,11 @@ import {
   readThreadMessages,
   withCurrentA2uiVersions,
 } from "@/lib/copilot/thread-messages";
-import { type LineWatch, watchLine } from "@/lib/copilot/watch-line";
+import {
+  type LineWatch,
+  NEVER_ARRIVED_MS,
+  watchLine,
+} from "@/lib/copilot/watch-line";
 import { t } from "@/lib/i18n";
 import { isOnline } from "@/lib/online";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
@@ -465,6 +470,10 @@ const STOP_GRACE_MS = 1500;
 const STOP_SETTLE_MS = 5000;
 /** Combien de fois ce que le tour arrêté a laissé est relu. */
 const STOP_READS = 4;
+/** À quel rythme l'arrêt d'un tour que le serveur prépare peut-être est redemandé. */
+const STOP_AGAIN_MS = 1000;
+/** Au-delà, un tour que le serveur n'arrête pas est seulement suivi jusqu'à sa fin. */
+const LATE_STARTS = 10;
 /** Après ces demandes d'arrêt sans réponse, elles s'espacent. */
 const QUICK_STOPS = 10;
 const SLOWER_STOPS_MS = 7000;
@@ -1402,8 +1411,9 @@ export function ChannelChat({
 
   /**
    * Escouade (#2118) : la personne a la main, le tour n'est plus suivi ici. Le serveur, lui, n'a
-   * peut-être pas reçu l'arrêt : il est redemandé jusqu'à ce qu'il réponde, et l'écran le dit tant
-   * qu'il n'a pas répondu. Puis ce que le collègue IA avait écrit est relu.
+   * peut-être pas reçu l'arrêt, ou l'a reçu avant d'avoir lancé le tour, qu'il lancera quand même :
+   * l'arrêt est redemandé tant que l'un ou l'autre est possible, et l'écran le dit. Puis ce que le
+   * collègue IA a écrit est relu, tour entier compris si l'arrêt est venu trop tard.
    */
   const settleStop = (target: typeof agent, runId: string | null) => {
     const request = target.messages[lastRequestIndex(target.messages)];
@@ -1412,28 +1422,51 @@ export function ChannelChat({
     const signedOut = () => session !== outboxSession();
     const over = () =>
       turn !== stopTurn.current || !onScreen.current || signedOut();
+    const line = lineWatch.current?.line();
+    // Le serveur n'avait rien répondu à la demande : il prépare peut-être encore le tour.
+    const mayStart = () =>
+      runId !== null &&
+      line?.answered === false &&
+      Date.now() - line.openedAt < NEVER_ARRIVED_MS;
     const settled = Promise.withResolvers<void>();
     stopSettling.current = settled.promise;
-    const reason = stopNotConfirmed();
+    const unreached = stopNotConfirmed();
+    const unheard = stopNotYetHeard();
+    const unsay = (...reasons: string[]) => {
+      if (!over())
+        setRunError((shown) =>
+          shown && reasons.includes(shown.reason) ? null : shown,
+        );
+    };
     void (async () => {
-      for (let asked = 1; ; asked++) {
-        if (
-          isOnline() &&
-          (await stopOnServer(runtimeAgentId, channel.threadId, runId))
-        )
-          break;
-        if (!over()) setRunError({ reason, retryable: false });
-        settled.resolve();
-        // Sans nom de run, un arrêt redemandé atteindrait peut-être le tour suivant.
-        if (runId === null || signedOut()) return;
-        await beforeAskingAgain(asked);
-        if (asked > QUICK_STOPS) await afterMs(SLOWER_STOPS_MS);
-        if (signedOut()) return;
-      }
-      if (over()) return;
-      setRunError((shown) => (shown?.reason === reason ? null : shown));
+      let stopped = false;
       let absent = false;
-      for (let asked = 1; asked <= STOP_READS; asked++) {
+      let lateStarts = 0;
+      let reads = 0;
+      for (let asked = 1; !signedOut(); asked++) {
+        if (!stopped) {
+          const answer = isOnline()
+            ? await stopOnServer(runtimeAgentId, channel.threadId, runId)
+            : null;
+          if (answer === null) {
+            if (!over()) setRunError({ reason: unreached, retryable: false });
+            settled.resolve();
+            // Sans nom de run, un arrêt redemandé atteindrait peut-être le tour suivant.
+            if (runId === null) return;
+            await beforeAskingAgain(asked);
+            if (asked > QUICK_STOPS) await afterMs(SLOWER_STOPS_MS);
+            continue;
+          }
+          stopped = answer;
+          unsay(unreached);
+        }
+        // Personne ne lit plus : seul reste à arrêter un tour qui peut encore commencer.
+        if (over()) {
+          if (stopped || !mayStart()) return;
+          await afterMs(STOP_AGAIN_MS);
+          continue;
+        }
+        let startedLate = false;
         const ended = await askWhatServerHas({
           agent: target,
           requestId: request.id,
@@ -1441,21 +1474,40 @@ export function ChannelChat({
           again: runId !== null,
           onRefused: () => undefined,
           place: refusalPlace.current,
-          abandoned: over,
-          onFollowing: () => undefined,
+          abandoned: () => over() || startedLate,
+          onFollowing: (messages) => {
+            if (over()) return;
+            showStored(target, messages);
+            // Il a commencé après l'arrêt, ou finit de s'arrêter : l'arrêt est redemandé.
+            if (!stopped && lateStarts < LATE_STARTS) startedLate = true;
+          },
         });
-        if (over()) return;
+        if (over()) continue;
         if (ended?.received) {
           showStored(target, ended.messages);
+          unsay(unheard);
           return;
         }
+        if (startedLate) {
+          lateStarts++;
+          continue;
+        }
+        if (!stopped && mayStart()) {
+          if (ended) setRunError({ reason: unheard, retryable: false });
+          absent = false;
+          await afterMs(STOP_AGAIN_MS);
+          continue;
+        }
         if (ended && absent) {
-          setRunError({ reason: stoppedNotReceived(), retryable: true });
+          setRunError({
+            reason: line?.answered === false ? stoppedNotReceived() : notKept(),
+            retryable: true,
+          });
           return;
         }
         absent = ended !== null;
+        if (++reads >= STOP_READS) return;
         await afterMs(ABSENT_AGAIN_MS);
-        if (over()) return;
       }
     })().finally(settled.resolve);
   };

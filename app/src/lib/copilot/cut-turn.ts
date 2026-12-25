@@ -134,6 +134,13 @@ export const stopNotConfirmed = () =>
     "The server couldn't be reached, so the stop isn't confirmed and the Bot may still be working. The stop will be asked for again as soon as the server answers.",
   );
 
+/** Escouade (#2118) : arrêté avant que le serveur n'ait lancé le tour, qu'il lancera peut-être. */
+export const stopNotYetHeard = () =>
+  t(
+    "L'arrêt n'est pas encore confirmé : le serveur prépare peut-être encore la réponse. L'arrêt lui est redemandé tant que le collègue IA peut commencer.",
+    "The stop isn't confirmed yet, because the server may still be preparing the answer. The stop keeps being asked for as long as the Bot may still start.",
+  );
+
 /** Escouade (#2118) : arrêté avant que la demande n'atteigne le serveur. */
 export const stoppedNotReceived = () =>
   t(
@@ -145,14 +152,19 @@ export const stoppedNotReceived = () =>
 const STOP_ANSWER_MS = 4_000;
 
 /**
- * Escouade (#2118) : demande au serveur d'arrêter ce run, et dit s'il a répondu. Le run est nommé :
- * redemandé plus tard, l'arrêt n'atteint jamais le tour suivant. Un run déjà fini n'est pas une erreur.
+ * Escouade (#2118) : demande au serveur d'arrêter ce run. Le run est nommé : redemandé plus tard,
+ * l'arrêt n'atteint jamais le tour suivant.
+ *
+ * - `true` : il l'arrête.
+ * - `false` : ce run ne tourne pas. Fini, déjà en train de s'arrêter, ou PAS ENCORE COMMENCÉ : le
+ *   serveur le lancera alors quand même, et seul l'appelant sait lequel est possible.
+ * - `null` : il n'a pas répondu, ou par une panne passagère.
  */
 export async function stopOnServer(
   agentId: string,
   threadId: string,
   runId: string | null,
-): Promise<boolean> {
+): Promise<boolean | null> {
   try {
     const response = await tryClient(
       `/api/copilotkit/agent/${encodeURIComponent(agentId)}/stop/${encodeURIComponent(threadId)}`,
@@ -162,10 +174,11 @@ export async function stopOnServer(
         signal: AbortSignal.timeout(STOP_ANSWER_MS),
       },
     );
-    // Un refus est une réponse ; une panne passagère se redemande.
-    return response.status < 500 && response.status !== 429;
+    if (response.status >= 500 || response.status === 429) return null;
+    const said: unknown = await response.json().catch(() => null);
+    return (said as { stopped?: unknown } | null)?.stopped === true;
   } catch {
-    return false;
+    return null;
   }
 }
 

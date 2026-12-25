@@ -16,6 +16,7 @@ import {
   type AgentChannel,
   channelQueueQueryOptions,
 } from "@/lib/channels/queries";
+import { rememberHandoff } from "@/lib/computers/handoff";
 import { setLocale } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -41,8 +42,9 @@ const LONG = { timeout: 10_000 };
 const STOP = { name: "Stop the Bot" };
 /** Tout ce que #2117 et #2118 savent dire d'une liaison. */
 const ANY_NOTICE =
-  /connection was cut|message did arrive|didn't reach the server|couldn't be reached|didn't come through|Couldn't check/;
+  /connection was cut|isn't confirmed|message did arrive|didn't reach the server|couldn't be reached|didn't come through|Couldn't check/;
 const NOT_CONFIRMED = /^The server couldn't be reached, so the stop isn't/;
+const NOT_HEARD = /^The stop isn't confirmed yet,/;
 const NOT_RECEIVED = /^Your message didn't reach the server before the stop\./;
 
 type Stored = Record<string, unknown> & { id: string; role: string };
@@ -56,6 +58,9 @@ let ahead = 0;
 let linked = true;
 /** Le prochain envoi se perd : il n'atteint pas le serveur, et personne ne le dit. */
 let swallowed = 0;
+/** Le serveur prépare le tour : il ne l'a pas lancé, et n'a rien répondu. Rendu par {@link prepared}. */
+let preparing = false;
+let waitingToBegin: (() => void)[] = [];
 let runs: RunAgentInput[] = [];
 let stored: Stored[] = [];
 let live: Live | null = null;
@@ -165,6 +170,11 @@ function begin(input: RunAgentInput): Response {
 function die() {
   live?.watchers.clear();
 }
+/** Les tours préparés commencent. */
+function prepared() {
+  preparing = false;
+  for (const starts of waitingToBegin.splice(0)) starts();
+}
 /** Le temps passe d'un coup, et la page revient sous les yeux de la personne. */
 function later(seconds: number) {
   ahead += seconds * 1000;
@@ -239,7 +249,13 @@ beforeAll(() => {
           swallowed--;
           return new Promise<Response>(() => undefined);
         }
-        return begin(RunAgentInputSchema.parse(await request().json()));
+        const input = RunAgentInputSchema.parse(await request().json());
+        // La requête lâchée par le navigateur n'y change rien : le serveur lance le tour quand même.
+        if (preparing)
+          return new Promise<Response>((resolve) => {
+            waitingToBegin.push(() => resolve(begin(input)));
+          });
+        return begin(input);
       }
       if (path.includes("/stop/")) {
         const body = await request().text();
@@ -258,6 +274,15 @@ beforeAll(() => {
         });
       if (/\/api\/channels\/[^/]+\/(activity|busy)$/.test(path))
         return new NativeResponse(null, { status: 204 });
+      // Le poste d'une tâche en pause : la personne a rendu la main.
+      if (path.includes("/control"))
+        return NativeResponse.json({
+          holder: "bot",
+          requested: false,
+          request: { id: "handoff", status: "completed" },
+        });
+      if (path.endsWith("/snapshot"))
+        return NativeResponse.json({ ok: true, snapshot: "La page" });
       if (path === "/api/voice/sessions")
         return NativeResponse.json({ sessions: [], nextCursor: null });
       if (/\/threads\/[^/]+\/messages$/.test(path))
@@ -285,9 +310,12 @@ afterEach(async () => {
   onlineManager.setOnline(true);
   await settleReactWork();
   forgetOfflineOutbox();
+  sessionStorage.clear();
   queryClient.clear();
   ahead = 0;
   swallowed = 0;
+  preparing = false;
+  waitingToBegin = [];
   runs = [];
   stored = [];
   connects = 0;
@@ -306,11 +334,15 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function open() {
+function open(computerId?: string) {
   return render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
-        <ChannelChat channel={channel} runtimeAgentId="morte-bot" />
+        <ChannelChat
+          channel={channel}
+          runtimeAgentId="morte-bot"
+          computerId={computerId}
+        />
       </CopilotKitProvider>
     </QueryClientProvider>,
   );
@@ -520,7 +552,18 @@ test("a request stopped before it ever reached the server says so, and goes once
   const user = await send(view, "Rédige la note");
   await user.click(await view.findByRole("button", STOP));
   const notice = await view.findByTestId("transcript-stopped", {}, LONG);
-  expect(notice.textContent).toMatch(NOT_RECEIVED);
+  // Il prépare peut-être le tour : rien n'est affirmé avant deux minutes.
+  expect(notice.textContent).toMatch(NOT_HEARD);
+  await pause(4000);
+  expect(view.getByTestId("transcript-stopped").textContent).toMatch(NOT_HEARD);
+  act(() => later(121));
+  await waitFor(
+    () =>
+      expect(view.getByTestId("transcript-stopped").textContent).toMatch(
+        NOT_RECEIVED,
+      ),
+    LONG,
+  );
   expect(runs).toHaveLength(0);
   await user.type(box(view), "Ajoute le budget");
   await user.click(view.getByRole("button", { name: "Send message" }));
@@ -528,6 +571,173 @@ test("a request stopped before it ever reached the server says so, and goes once
   expect(requests(runs[0])).toEqual(["Rédige la note", "Ajoute le budget"]);
   act(() => finish());
 }, 20_000);
+
+test("Stop while the server prepares the turn stops it once it starts, and never says the request didn't arrive", async () => {
+  preparing = true;
+  const view = open();
+  const said = everSaid(view, /didn't reach the server/);
+  const user = await send(view, "Rédige la note");
+  await user.click(await view.findByRole("button", STOP));
+  await waitFor(() => expect(working(view)).toBe(false), { timeout: 2500 });
+  const notice = await view.findByTestId("transcript-stopped", {}, LONG);
+  expect(notice.textContent).toMatch(NOT_HEARD);
+  // Plus que les deux questions qui suffisaient à dire la demande perdue.
+  await pause(4500);
+  act(() => {
+    prepared();
+    says("Voici le début");
+  });
+  await waitFor(() => expect(live).toBeNull(), LONG);
+  await view.findByText("Voici le début", {}, LONG);
+  await waitFor(() =>
+    expect(view.queryByTestId("transcript-stopped")).toBeNull(),
+  );
+  expect(said()).toBe(false);
+  expect(runs).toHaveLength(1);
+  expect(new Set(stops.map(({ runId }) => runId))).toEqual(
+    new Set([runs[0]?.runId]),
+  );
+}, 20_000);
+
+test("a turn that ran whole before the stop could reach it shows its answer", async () => {
+  preparing = true;
+  const view = open();
+  const user = await send(view, "Rédige la note");
+  await user.click(await view.findByRole("button", STOP));
+  await view.findByTestId("transcript-stopped", {}, LONG);
+  act(() => {
+    prepared();
+    says("La note entière.");
+    finish();
+  });
+  await view.findByText("La note entière.", {}, LONG);
+  await waitFor(() =>
+    expect(view.queryByTestId("transcript-stopped")).toBeNull(),
+  );
+}, 20_000);
+
+test("a turn stopped while it was prepared is still stopped after the person has written on, and says nothing over the new one", async () => {
+  preparing = true;
+  const view = open();
+  const user = await send(view, "Rédige la note");
+  await user.click(await view.findByRole("button", STOP));
+  await view.findByTestId("transcript-stopped", {}, LONG);
+  const [first] = waitingToBegin.splice(0);
+  preparing = false;
+  await user.type(box(view), "Ajoute le budget");
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(runs).toHaveLength(1), LONG);
+  act(() => {
+    says("Voici le budget.");
+    finish();
+  });
+  await view.findByText("Voici le budget.", {}, LONG);
+  // L'arrêt du premier est encore redemandé, sans rien écrire sur ce tour-ci.
+  const said = everSaid(view, /isn't confirmed/);
+  const asked = stops.length;
+  await pause(2500);
+  expect(stops.length).toBeGreaterThan(asked);
+  expect(said()).toBe(false);
+  act(() => first?.());
+  expect(live).not.toBeNull();
+  await waitFor(() => expect(live).toBeNull(), LONG);
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+}, 30_000);
+
+test("the next message waits for the stopped turn to be over on the server", async () => {
+  endsLater = true;
+  const view = open();
+  const user = await answering(view);
+  act(die);
+  await user.click(view.getByRole("button", STOP));
+  await waitFor(() => expect(working(view)).toBe(false), { timeout: 2500 });
+  await user.type(box(view), "Ajoute le budget");
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await pause(1000);
+  expect(runs).toHaveLength(1);
+  act(() => finish({ type: "cancelled" }));
+  await waitFor(() => expect(runs).toHaveLength(2), LONG);
+  act(() => finish());
+}, 20_000);
+
+/** La liaison est morte, et la reprise qui l'a remplacée suit la réponse. */
+async function followed(view: View) {
+  const user = await answering(view);
+  act(die);
+  says(", la suite");
+  act(() => later(25));
+  await view.findByText("Voici le début, la suite", {}, LONG);
+  await waitFor(() => expect(live?.watchers.size).toBe(1), LONG);
+  // La question posée à côté est finie : celle qui reste est la reprise.
+  await pause(3000);
+  expect(live?.watchers.size).toBe(1);
+  return user;
+}
+
+test("a follow-up that goes silent in its turn is asked for again, without a word", async () => {
+  const view = open();
+  const said = everSaid(view, ANY_NOTICE);
+  await followed(view);
+  act(die);
+  says(" et la fin.");
+  finish();
+  act(() => later(60));
+  await view.findByText("Voici le début, la suite et la fin.", {}, LONG);
+  await waitFor(() => expect(working(view)).toBe(false), LONG);
+  expect(said()).toBe(false);
+}, 30_000);
+
+test("Stop on a follow-up that died gives the conversation back", async () => {
+  const view = open();
+  const user = await followed(view);
+  act(die);
+  await user.click(view.getByRole("button", STOP));
+  await waitFor(() => expect(working(view)).toBe(false), { timeout: 3500 });
+  await waitFor(() => expect(live).toBeNull(), LONG);
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+}, 30_000);
+
+test("a task resumed after control is handed back is followed past a dead line", async () => {
+  stored = [
+    { id: "asked", role: "user", content: "Rédige la note" },
+    {
+      id: "helped",
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: "help",
+          type: "function",
+          function: {
+            name: "computer_request_help",
+            arguments: '{"reason":"Please sign in"}',
+          },
+        },
+      ],
+    },
+  ];
+  rememberHandoff("morte-poste", "handoff", "help");
+  const view = open("morte-poste");
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(
+    await view.findByRole("button", { name: "Resume task" }, LONG),
+  );
+  await waitFor(() => expect(live).not.toBeNull(), LONG);
+  act(() => says("Voici le début"));
+  await view.findByText("Voici le début");
+  act(die);
+  says(", la suite");
+  act(() => later(60));
+  await view.findByText("Voici le début, la suite", {}, LONG);
+  expect(working(view)).toBe(true);
+  act(() => {
+    says(" et la fin.");
+    finish();
+  });
+  await view.findByText("Voici le début, la suite et la fin.", {}, LONG);
+  await waitFor(() => expect(working(view)).toBe(false), LONG);
+  expect(runs).toHaveLength(1);
+}, 30_000);
 
 test("a request the server doesn't have yet is not said lost while it may be preparing the turn", async () => {
   swallowed = 1;
